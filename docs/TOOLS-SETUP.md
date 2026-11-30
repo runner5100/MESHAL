@@ -1,7 +1,19 @@
 # إعداد الأدوات المستقلة
 
 المهارات (Skills) محفوظة داخل هذا المستودع في `.agents/skills/` ومربوطة بـ Claude Code عبر `.claude/skills/`، فتعمل تلقائيًا في كل جلسة.
-أما الأدوات التالية فهي برامج تُثبَّت على الجهاز نفسه، فلا يحفظها Git، ويجب تثبيتها مرة في كل جهاز أو جلسة سحابية جديدة.
+أما الأدوات التالية فهي برامج تُثبَّت على الجهاز نفسه، فلا يحفظها Git.
+
+**التثبيت التلقائي:** يثبّت السكربت `scripts/setup-tools.sh` أداتي SkillSpector وAgent Reach، ويحظر تسجيل الدخول في Agent Reach. السكربت آمن عند تكرار تشغيله، ولا يُفشل الجلسة إن تعذّرت خطوة. يمكن تشغيله يدويًا:
+
+```bash
+bash scripts/setup-tools.sh
+```
+
+وفي جلسات Claude السحابية يُشغَّل تلقائيًا عند بدء كل جلسة إذا أضيف إلى سكربت إعداد البيئة (Setup script) بهذا السطر:
+
+```bash
+if [ -f meshal/scripts/setup-tools.sh ]; then bash meshal/scripts/setup-tools.sh; fi
+```
 
 آخر تحديث: 2026-11-30.
 
@@ -57,7 +69,7 @@ agent-reach setup
 agent-reach doctor
 ```
 
-**ملاحظة أمان:** تستطيع الأداة، إذا طُلب منها صراحةً (`agent-reach browser use <ID>`)، أن تنسخ ملفات تعريف الارتباط (cookies) لموقع معيّن من متصفحك المسجَّل الدخول لتقرأ بحسابك. لا تفعل ذلك إلا لحساب توافق على استخدامه. وقد تخالف قراءة بعض المنصات آليًا شروط استخدامها.
+**الوصول إلى Cookies وتسجيل الدخول معطّل.** يشغّل `scripts/setup-tools.sh` الأمر الرسمي `agent-reach logout <قناة>` لكل قناة تدعم تسجيل الدخول (twitter وreddit وfacebook وinstagram وbilibili وxiaohongshu وlinkedin وboss وxueqiu). يحذف هذا الأمر أي جلسة محفوظة ويضع القناة في حالة `blocked`، فلا تنسخ الأداة Cookies من أي متصفح. ويمنع hook المستودع (`.claude/hooks/guard.mjs`) الأوامر `agent-reach login` و`browser use` و`browser profiles` و`configure`. القراءة العامة دون تسجيل دخول تبقى متاحة. قد تخالف قراءة بعض المنصات آليًا شروط استخدامها.
 
 ---
 
@@ -76,9 +88,10 @@ claude plugin install lemo-opuscar@lemolab --scope project
 ```
 
 متطلبات التشغيل: Node 20+، وffmpeg 7+، وPython 3.11+ (أو `uv`). عند أول استخدام تنزّل الإضافة مكتبة الأنماط إلى `~/lemo-opuscar`.
-**ffmpeg 6.x (مثل الموجود في Ubuntu 24.04) قديم جدًا للتصيير**: استخدم نسخة static حديثة.
+**ffmpeg 6.x (مثل الموجود في Ubuntu 24.04) قديم جدًا للتصيير**: استخدم نسخة static حديثة، مثل `ffmpeg-release-amd64-static.tar.xz` من johnvansickle.com أو بناء `linux64-gpl-7.1` من BtbN/FFmpeg-Builds على GitHub.
+في الجلسة السحابية الحالية، شبكة البيئة تحظر هذين المصدرين، فبقي الإصدار 6.1. لتفعيله يضيف المالك أحد المضيفين إلى قائمة المواقع المسموحة في إعدادات البيئة.
 
-الترخيص: الشيفرة MIT، لكن الأنماط بترخيص CC-BY-NC-4.0 (غير تجاري).
+الترخيص: الشيفرة MIT، لكن **كل ملفات Markdown، ومنها كل `STYLE.md` والأدلة، بترخيص CC-BY-NC-4.0 (غير تجاري)**. لذلك لا تُستخدم أنماطها في المشاريع التجارية (القاعدة 7 في `CLAUDE.md`).
 
 ---
 
@@ -98,7 +111,7 @@ claude plugin install lemo-opuscar@lemolab --scope project
 
 ---
 
-## 5. FreeLLMAPI: لم تُثبَّت (تحتاج موافقة)
+## 5. FreeLLMAPI: مؤجّلة بطلب المالك
 
 خادم وسيط يجمع الطبقات المجانية لعشرات مزوّدي النماذج خلف واجهة OpenAI/Anthropic واحدة. ليس مهارة.
 **لم يُثبَّت لأن:**
