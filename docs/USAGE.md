@@ -2,24 +2,41 @@
 
 MESHAL مكتبة مركزية لمهاراتك. تفعّلها في أي مشروع بأمر واحد، فتحصل على المهارات وقواعد الأمان، ويختار Claude المهارة المناسبة حسب المهمة.
 
-كل الأوامر تُكتب داخل مجلد المشروع. وبعد أي أمر يغيّر المهارات **أعد تشغيل Claude Code** في المشروع.
-
 > **المتطلبات:** Claude Code وNode.js وgit، مع اتصال بـ GitHub.
+
+## 0. تجهيز الأمر `meshal` (مرة في كل نافذة طرفية)
+
+```bash
+alias meshal='npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.0.0.tar.gz'
+```
+
+بعدها تكتب `meshal <أمر>` داخل مجلد أي مشروع. ولتجعل الأمر دائمًا، أضف السطر نفسه إلى ملف `~/.bashrc` أو `~/.zshrc`.
+
+يمكن أيضًا كتابة الأمر كاملًا دون تجهيز، مثل:
+
+```bash
+npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.0.0.tar.gz enable
+```
+
+> الصيغة الأقصر `npx -y github:runner5100/MESHAL` لا تعمل مع npm 10.9، بسبب خطأ معروف في npm، لذلك نستخدم رابط الإصدار.
+
+بعد أي أمر يغيّر المهارات **أعد تشغيل Claude Code** في المشروع.
 
 ## 1. التفعيل في مشروع (مرة واحدة)
 
 ```bash
-npx -y github:runner5100/MESHAL enable
+meshal enable
 ```
 
 - يفعّل كل المهارات بآخر إصدار مستقر، ويثبّت المشروع على هذا الإصدار.
 - لا يغيّر ملفات مشروعك، ولا `CLAUDE.md`، ولا إعدادات النموذج أو المفاتيح. يضيف إلى `.claude/settings.json` مفتاحين فقط، ويحفظ نسخة احتياطية في `.claude/settings.json.meshal-backup`.
+- إذا فشلت أي خطوة أعاد الإعدادات كما كانت تمامًا.
 - احفظ التغيير في Git (`.claude/settings.json` و`.claude/meshal.json`) ليعمل في كل جهاز وجلسة سحابية.
 
 **لتفعيل مجموعة مهارات فقط** (يوفّر التوكنات):
 
 ```bash
-npx -y github:runner5100/MESHAL enable --profile dev
+meshal enable --profile dev
 ```
 
 المجموعات المتاحة:
@@ -41,7 +58,7 @@ npx -y github:runner5100/MESHAL enable --profile dev
 ## 2. معرفة الحالة
 
 ```bash
-npx -y github:runner5100/MESHAL status
+meshal status
 ```
 
 يعرض كل مهارة: إصدارها المثبّت، وهل هي مفعّلة، وهل لها تحديث.
@@ -49,11 +66,11 @@ npx -y github:runner5100/MESHAL status
 ## 3. تشغيل مهارة أو إيقافها في هذا المشروع فقط
 
 ```bash
-npx -y github:runner5100/MESHAL off hyperframes
+meshal off hyperframes
 ```
 
 ```bash
-npx -y github:runner5100/MESHAL on hyperframes
+meshal on hyperframes
 ```
 
 `meshal-core` (قواعد الأمان) لا يمكن إيقافها، بل تُزال مع MESHAL كلها.
@@ -61,7 +78,7 @@ npx -y github:runner5100/MESHAL on hyperframes
 ## 4. التحديث
 
 ```bash
-npx -y github:runner5100/MESHAL update
+meshal update
 ```
 
 ينقل هذا المشروع وحده إلى أحدث إصدار، ولا يتأثر أي مشروع آخر. ويخبرك بالمهارات الجديدة غير المفعّلة لتشغّلها بأمر `on` إن أردت.
@@ -69,15 +86,15 @@ npx -y github:runner5100/MESHAL update
 ## 5. التراجع عن تحديث سبّب مشكلة
 
 ```bash
-npx -y github:runner5100/MESHAL rollback
+meshal rollback
 ```
 
-يعيد المشروع إلى الإصدار السابق. ولإصدار محدد: `rollback v1.0.0`. ولعرض الإصدارات المتاحة: `versions`.
+يعيد المشروع إلى الإصدار السابق. ولإصدار محدد: `meshal rollback v1.0.0`. ولعرض الإصدارات المتاحة: `meshal versions`.
 
 ## 6. فحص السلامة
 
 ```bash
-npx -y github:runner5100/MESHAL doctor
+meshal doctor
 ```
 
 يتأكد من:
@@ -89,7 +106,7 @@ npx -y github:runner5100/MESHAL doctor
 ## 7. إزالة MESHAL من مشروع
 
 ```bash
-npx -y github:runner5100/MESHAL disable
+meshal disable
 ```
 
 يزيل إضافات MESHAL ومفتاحيها فقط، ويُبقي باقي إعداداتك كما هي.
@@ -102,13 +119,13 @@ npx -y github:runner5100/MESHAL disable
 3. ينشر إصدارًا جديدًا.
 
 ثم شغّل في كل مشروع:
-- `update` لجلب الإصدار الجديد.
-- ثم `on <اسم المهارة>` لتفعيلها.
+- `meshal update` لجلب الإصدار الجديد.
+- ثم `meshal on <اسم المهارة>` لتفعيلها.
 
 ## ملاحظات
 
-- **تثبيت الإصدار:** يمكن تثبيت الأداة نفسها على إصدار محدد لمزيد من الثبات: `npx -y github:runner5100/MESHAL#v1.0.0 status`
-- **إذا لم يعمل `npx github:` بسبب قيود الشبكة:** انسخ المستودع ثم استخدم الأداة منه:
+- **إصدار الأداة وإصدار المكتبة مستقلان:** أداة v1.0.0 تستطيع تحديث المشروع إلى أي إصدار أحدث من المكتبة. يكفي تغيير الرابط في الـ alias عندما تريد أداة أحدث.
+- **بديل إذا لم يعمل npx:** انسخ المستودع ثم استخدم الأداة منه:
 
   ```bash
   git clone --depth 1 https://github.com/runner5100/MESHAL ~/.meshal

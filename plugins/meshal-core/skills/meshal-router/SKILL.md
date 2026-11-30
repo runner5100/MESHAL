@@ -5,7 +5,7 @@ description: Pick the right MESHAL skill for a task. Use at the start of any non
 
 # MESHAL skill routing
 
-Use only skills that are enabled in this project (`npx -y github:runner5100/MESHAL status` lists them). Plugin skills are named `plugin:skill`.
+Use only skills that are enabled in this project (`meshal status` lists them; see docs/USAGE.md in runner5100/MESHAL). Plugin skills are named `plugin:skill`.
 
 | Task | Skill | Notes |
 |---|---|---|

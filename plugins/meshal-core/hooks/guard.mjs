@@ -43,13 +43,13 @@ process.stdin.on("end", () => {
   if (/\bskills(@[\w.-]+)?\s+(add|install|i)\b/.test(cmd) && !(isLibrary && centralInstall)) {
     block(isLibrary
       ? "add skills with: node bin/meshal.mjs add-skill <owner/repo> <skill> (it scans with SkillSpector first)."
-      : "skills are added centrally in the MESHAL repository (node bin/meshal.mjs add-skill), then enabled here with: npx -y github:runner5100/MESHAL on <skill>.");
+      : "skills are added centrally in the MESHAL repository (node bin/meshal.mjs add-skill), then enabled here with: meshal on <skill> (docs/USAGE.md in runner5100/MESHAL).");
   }
   // Plugins carry hooks and code: only MESHAL's own plugins may be installed directly.
   const pluginInstall = /\bclaude\s+plugins?\s+(install|i|marketplace\s+add)\b/.test(cmd);
   const meshalTarget = /@meshal\b|runner5100\/MESHAL\b/i.test(cmd);
   if (pluginInstall && !(single && meshalTarget)) {
-    block("third-party plugins need a SkillSpector scan (skillspector scan <path> --no-llm) and the owner's approval; ask the owner to run the install. MESHAL plugins: npx -y github:runner5100/MESHAL on <skill>.");
+    block("third-party plugins need a SkillSpector scan (skillspector scan <path> --no-llm) and the owner's approval; ask the owner to run the install. MESHAL plugins: meshal on <skill>.");
   }
   // 2. Agent Reach stays logged out: no logins, no cookie import from local browsers, no keys.
   if (/\bagent-reach\s+(login|configure)\b/.test(cmd) || /\bagent-reach\s+browser\s+(use|profiles)\b/.test(cmd)) {
