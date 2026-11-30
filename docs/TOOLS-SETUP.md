@@ -1,6 +1,7 @@
 # إعداد الأدوات المستقلة
 
-المهارات (Skills) محفوظة داخل هذا المستودع في `.agents/skills/` ومربوطة بـ Claude Code عبر `.claude/skills/`، فتعمل تلقائيًا في كل جلسة.
+المهارات محفوظة كإضافات في `plugins/`، ولها روابط في `.agents/skills/` و`.claude/skills/` حتى تعمل داخل هذا المستودع. وتُفعَّل في المشاريع الأخرى بأداة `meshal` (`docs/USAGE.md`).
+الإصدارات مثبّتة: SkillSpector عند الـ commit `aadffa3` (v2.13.7)، وAgent Reach عند v1.6.1، واعتمادياتهما مقيّدة بملفات constraints.
 أما الأدوات التالية فهي برامج تُثبَّت على الجهاز نفسه، فلا يحفظها Git.
 
 **التثبيت التلقائي:** يثبّت السكربت `scripts/setup-tools.sh` أداتي SkillSpector وAgent Reach، ويحظر تسجيل الدخول في Agent Reach. السكربت آمن عند تكرار تشغيله، ولا يُفشل الجلسة إن تعذّرت خطوة. يمكن تشغيله يدويًا:
@@ -69,7 +70,7 @@ agent-reach setup
 agent-reach doctor
 ```
 
-**الوصول إلى Cookies وتسجيل الدخول معطّل.** يشغّل `scripts/setup-tools.sh` الأمر الرسمي `agent-reach logout <قناة>` لكل قناة تدعم تسجيل الدخول (twitter وreddit وfacebook وinstagram وbilibili وxiaohongshu وlinkedin وboss وxueqiu). يحذف هذا الأمر أي جلسة محفوظة ويضع القناة في حالة `blocked`، فلا تنسخ الأداة Cookies من أي متصفح. ويمنع hook المستودع (`.claude/hooks/guard.mjs`) الأوامر `agent-reach login` و`browser use` و`browser profiles` و`configure`. القراءة العامة دون تسجيل دخول تبقى متاحة. قد تخالف قراءة بعض المنصات آليًا شروط استخدامها.
+**الوصول إلى Cookies وتسجيل الدخول معطّل.** يشغّل `scripts/setup-tools.sh` الأمر الرسمي `agent-reach logout <قناة>` لكل قناة تدعم تسجيل الدخول (twitter وreddit وfacebook وinstagram وbilibili وxiaohongshu وlinkedin وboss وxueqiu). يحذف هذا الأمر أي جلسة محفوظة ويضع القناة في حالة `blocked`، فلا تنسخ الأداة Cookies من أي متصفح. ويمنع hook المكتبة (`plugins/meshal-core/hooks/guard.mjs`) الأوامر `agent-reach login` و`browser use` و`browser profiles` و`configure`. القراءة العامة دون تسجيل دخول تبقى متاحة. قد تخالف قراءة بعض المنصات آليًا شروط استخدامها.
 
 ---
 

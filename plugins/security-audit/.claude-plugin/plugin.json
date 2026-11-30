@@ -1,0 +1,16 @@
+{
+  "name": "security-audit",
+  "version": "1.0.0",
+  "description": "Security guidance and vulnerability review for codebases, APIs, services, CLI tools, libraries, and daemons. Use for security questions, focused reviews, vulnerability research, security audits, or pen tests. Run the complete workflow only for explicit codebase audit or pen-test requests,...",
+  "author": {
+    "name": "cloudflare",
+    "url": "https://github.com/cloudflare"
+  },
+  "homepage": "https://github.com/cloudflare/security-audit-skill",
+  "repository": "https://github.com/cloudflare/security-audit-skill",
+  "license": "MIT",
+  "keywords": [
+    "meshal",
+    "security"
+  ]
+}

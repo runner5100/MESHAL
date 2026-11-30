@@ -1,0 +1,149 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "meshal",
+  "owner": {
+    "name": "runner5100",
+    "url": "https://github.com/runner5100"
+  },
+  "metadata": {
+    "description": "MESHAL: the central library of Claude Code skills, plugins and hooks (agents and MCP servers later) for all projects of runner5100.",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "meshal-core",
+      "source": "./plugins/meshal-core",
+      "description": "MESHAL library core: safety rules for every project (mandatory SkillSpector scanning, no Agent Reach logins, deferred FreeLLMAPI), task-to-skill routing, and the pinned SkillSpector installer.",
+      "version": "1.0.0",
+      "category": "core"
+    },
+    {
+      "name": "agent-reach",
+      "source": "./plugins/agent-reach",
+      "description": "只读读取各平台内容：搜索、读帖、看评论、取字幕、查行情和职位。 Use when 用户提到或贴出链接：小红书/xiaohongshu、B站/bilibili、Twitter/X、Reddit、 YouTube（字幕、转录）、GitHub、V2EX、雪球/股票行情、LinkedIn/Boss直聘 职位、 Instagram、Facebook、小宇宙播客；或说\"帮我搜/看看/读一下这个链接\"而自带网页搜索/读取不可用、失败或拿不到正文； 或要安装、加上/去掉某个平台、登录/退出、看状态、更新、卸载 Agent Reach。...",
+      "version": "1.0.0",
+      "category": "research",
+      "license": "MIT"
+    },
+    {
+      "name": "canvas-design",
+      "source": "./plugins/canvas-design",
+      "description": "Create beautiful visual art in .png and .pdf documents using design philosophy. You should use this skill when the user asks to create a poster, piece of art, design, or other static piece. Create original visual designs, never copying existing artists' work to avoid copyright violations.",
+      "version": "1.0.0",
+      "category": "design",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "find-skills",
+      "source": "./plugins/find-skills",
+      "description": "Helps users discover and install agent skills when they ask questions like \"how do I do X\", \"find a skill for X\", \"is there a skill that can...\", or express interest in extending capabilities. This skill should be used when the user is looking for functionality that might exist as an installable...",
+      "version": "1.0.0",
+      "category": "discovery",
+      "license": "MIT"
+    },
+    {
+      "name": "frontend-design",
+      "source": "./plugins/frontend-design",
+      "description": "Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and making choices that don't read as templated defaults.",
+      "version": "1.0.0",
+      "category": "design",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "hyperframes",
+      "source": "./plugins/hyperframes",
+      "description": "Read first to make, edit, animate or render any video with HyperFrames (HTML rendered to video), including launch films, explainers, music videos, charts, maps, vertical clips, title cards, captions and overlays. Holds the render contract, the work loop and what each kind of video needs.",
+      "version": "1.0.0",
+      "category": "media",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "ponytail",
+      "source": "./plugins/ponytail",
+      "description": "Lazy senior dev mode: the smallest change that fully solves the task, and a reply a busy human understands in one read. Use on any coding task (writing, fixing, refactoring, reviewing, choosing dependencies) and when the user says \"ponytail\", \"be lazy\", \"simplest solution\", \"yagni\", or complains...",
+      "version": "1.0.0",
+      "category": "development",
+      "license": "MIT"
+    },
+    {
+      "name": "ponytail-audit",
+      "source": "./plugins/ponytail-audit",
+      "description": "Quality audit of a whole repo: bugs, security holes, what breaks under real load, risky code without tests, slow paths, and what to delete, merge or split. Ranked, each finding explained in plain English. One-shot report, changes nothing. Use for \"audit this codebase\", \"review the whole repo\",...",
+      "version": "1.0.0",
+      "category": "development",
+      "license": "MIT"
+    },
+    {
+      "name": "ponytail-debt",
+      "source": "./plugins/ponytail-debt",
+      "description": "List every `shortcut:` comment (and older `ponytail:` ones) as a debt ledger. One-shot report, changes nothing. Use for \"ponytail debt\", \"what did ponytail defer\", \"list the shortcuts\", /ponytail-debt.",
+      "version": "1.0.0",
+      "category": "development",
+      "license": "MIT"
+    },
+    {
+      "name": "ponytail-gain",
+      "source": "./plugins/ponytail-gain",
+      "description": "Show ponytail's measured savings (code, cost, speed) from the benchmark. One-shot display. Use for /ponytail-gain, \"what does ponytail save\", \"ponytail impact\".",
+      "version": "1.0.0",
+      "category": "development",
+      "license": "MIT"
+    },
+    {
+      "name": "ponytail-help",
+      "source": "./plugins/ponytail-help",
+      "description": "Quick reference for ponytail levels, skills and commands. One-shot display. Use for /ponytail-help, \"ponytail help\", \"how do I use ponytail\".",
+      "version": "1.0.0",
+      "category": "development",
+      "license": "MIT"
+    },
+    {
+      "name": "ponytail-review",
+      "source": "./plugins/ponytail-review",
+      "description": "Quality review of a change: is the logic right, is it safe, does it hold under real load, is risky code tested, is it fast enough, and is every line needed. Reads the connected code, not only the diff. Each finding is explained in plain English. Use for \"review this\", \"code review\", \"review the...",
+      "version": "1.0.0",
+      "category": "development",
+      "license": "MIT"
+    },
+    {
+      "name": "security-audit",
+      "source": "./plugins/security-audit",
+      "description": "Security guidance and vulnerability review for codebases, APIs, services, CLI tools, libraries, and daemons. Use for security questions, focused reviews, vulnerability research, security audits, or pen tests. Run the complete workflow only for explicit codebase audit or pen-test requests,...",
+      "version": "1.0.0",
+      "category": "security",
+      "license": "MIT"
+    },
+    {
+      "name": "skill-inspector",
+      "source": "./plugins/skill-inspector",
+      "description": "Review AI agent skills before installation using NVIDIA SkillSpector and source-aware semantic review. Use when asked whether a skill or downloaded skill folder is safe, trustworthy, installable, over-permissioned, or malicious.",
+      "version": "1.0.0",
+      "category": "security",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "test-driven-development",
+      "source": "./plugins/test-driven-development",
+      "description": "Use when implementing any feature or bugfix, before writing implementation code",
+      "version": "1.0.0",
+      "category": "development",
+      "license": "MIT"
+    },
+    {
+      "name": "ui-ux-pro-max",
+      "source": "./plugins/ui-ux-pro-max",
+      "description": "UI/UX design intelligence for web, mobile, and desktop. This skill should be used when designing, building, reviewing, or fixing interfaces, including pages, components, design systems, accessibility, interaction, responsive layout, typography, color, charts, and stack-specific UI...",
+      "version": "1.0.0",
+      "category": "design",
+      "license": "MIT"
+    },
+    {
+      "name": "writing-plans",
+      "source": "./plugins/writing-plans",
+      "description": "Use when you have a spec or requirements for a multi-step task, before touching code",
+      "version": "1.0.0",
+      "category": "development",
+      "license": "MIT"
+    }
+  ]
+}

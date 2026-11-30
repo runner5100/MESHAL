@@ -1,0 +1,16 @@
+{
+  "name": "hyperframes",
+  "version": "1.0.0",
+  "description": "Read first to make, edit, animate or render any video with HyperFrames (HTML rendered to video), including launch films, explainers, music videos, charts, maps, vertical clips, title cards, captions and overlays. Holds the render contract, the work loop and what each kind of video needs.",
+  "author": {
+    "name": "heygen-com",
+    "url": "https://github.com/heygen-com"
+  },
+  "homepage": "https://github.com/heygen-com/hyperframes",
+  "repository": "https://github.com/heygen-com/hyperframes",
+  "license": "Apache-2.0",
+  "keywords": [
+    "meshal",
+    "media"
+  ]
+}

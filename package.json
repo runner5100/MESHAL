@@ -1,0 +1,11 @@
+{
+  "name": "meshal",
+  "version": "1.0.0",
+  "description": "Use the MESHAL Claude Code skill library in any project: enable, update, roll back and check skills with official Claude Code plugin commands.",
+  "private": true,
+  "type": "module",
+  "bin": { "meshal": "bin/meshal.mjs" },
+  "files": ["bin/"],
+  "engines": { "node": ">=18" },
+  "repository": "github:runner5100/MESHAL"
+}

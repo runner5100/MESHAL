@@ -1,0 +1,16 @@
+{
+  "name": "test-driven-development",
+  "version": "1.0.0",
+  "description": "Use when implementing any feature or bugfix, before writing implementation code",
+  "author": {
+    "name": "obra",
+    "url": "https://github.com/obra"
+  },
+  "homepage": "https://github.com/obra/superpowers",
+  "repository": "https://github.com/obra/superpowers",
+  "license": "MIT",
+  "keywords": [
+    "meshal",
+    "development"
+  ]
+}

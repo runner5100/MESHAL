@@ -1,0 +1,16 @@
+{
+  "name": "ponytail-gain",
+  "version": "1.0.0",
+  "description": "Show ponytail's measured savings (code, cost, speed) from the benchmark. One-shot display. Use for /ponytail-gain, \"what does ponytail save\", \"ponytail impact\".",
+  "author": {
+    "name": "DietrichGebert",
+    "url": "https://github.com/DietrichGebert"
+  },
+  "homepage": "https://github.com/DietrichGebert/ponytail",
+  "repository": "https://github.com/DietrichGebert/ponytail",
+  "license": "MIT",
+  "keywords": [
+    "meshal",
+    "development"
+  ]
+}

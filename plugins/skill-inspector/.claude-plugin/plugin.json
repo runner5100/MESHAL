@@ -1,0 +1,16 @@
+{
+  "name": "skill-inspector",
+  "version": "1.0.0",
+  "description": "Review AI agent skills before installation using NVIDIA SkillSpector and source-aware semantic review. Use when asked whether a skill or downloaded skill folder is safe, trustworthy, installable, over-permissioned, or malicious.",
+  "author": {
+    "name": "NVIDIA",
+    "url": "https://github.com/NVIDIA"
+  },
+  "homepage": "https://github.com/NVIDIA/skillspector",
+  "repository": "https://github.com/NVIDIA/skillspector",
+  "license": "Apache-2.0",
+  "keywords": [
+    "meshal",
+    "security"
+  ]
+}

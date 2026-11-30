@@ -1,0 +1,4 @@
+# writing-plans
+
+Redistributed unchanged from https://github.com/obra/superpowers under the MIT licence (see LICENSE).
+The skill files in skills/writing-plans/ are the upstream files as installed on 2026-11-30.

@@ -1,0 +1,16 @@
+{
+  "description": "MESHAL: install the pinned Agent Reach CLI if missing and keep every login channel blocked (runs in the background).",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mkdir -p \"$HOME/.cache/meshal\" && nohup bash \"${CLAUDE_PLUGIN_ROOT}/scripts/install-agent-reach.sh\" >> \"$HOME/.cache/meshal/agent-reach.log\" 2>&1 &"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "meshal-core",
+  "version": "1.0.0",
+  "description": "MESHAL library core: safety rules for every project (mandatory SkillSpector scanning, no Agent Reach logins, deferred FreeLLMAPI), task-to-skill routing, and the pinned SkillSpector installer.",
+  "author": {
+    "name": "runner5100",
+    "url": "https://github.com/runner5100"
+  },
+  "homepage": "https://github.com/runner5100/MESHAL",
+  "repository": "https://github.com/runner5100/MESHAL",
+  "keywords": [
+    "meshal",
+    "core",
+    "security"
+  ]
+}

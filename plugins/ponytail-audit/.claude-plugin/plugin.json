@@ -1,0 +1,16 @@
+{
+  "name": "ponytail-audit",
+  "version": "1.0.0",
+  "description": "Quality audit of a whole repo: bugs, security holes, what breaks under real load, risky code without tests, slow paths, and what to delete, merge or split. Ranked, each finding explained in plain English. One-shot report, changes nothing. Use for \"audit this codebase\", \"review the whole repo\",...",
+  "author": {
+    "name": "DietrichGebert",
+    "url": "https://github.com/DietrichGebert"
+  },
+  "homepage": "https://github.com/DietrichGebert/ponytail",
+  "repository": "https://github.com/DietrichGebert/ponytail",
+  "license": "MIT",
+  "keywords": [
+    "meshal",
+    "development"
+  ]
+}

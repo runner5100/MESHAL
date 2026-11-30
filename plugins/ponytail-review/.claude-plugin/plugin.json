@@ -1,0 +1,16 @@
+{
+  "name": "ponytail-review",
+  "version": "1.0.0",
+  "description": "Quality review of a change: is the logic right, is it safe, does it hold under real load, is risky code tested, is it fast enough, and is every line needed. Reads the connected code, not only the diff. Each finding is explained in plain English. Use for \"review this\", \"code review\", \"review the...",
+  "author": {
+    "name": "DietrichGebert",
+    "url": "https://github.com/DietrichGebert"
+  },
+  "homepage": "https://github.com/DietrichGebert/ponytail",
+  "repository": "https://github.com/DietrichGebert/ponytail",
+  "license": "MIT",
+  "keywords": [
+    "meshal",
+    "development"
+  ]
+}
