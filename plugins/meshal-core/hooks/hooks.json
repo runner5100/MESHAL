@@ -1,10 +1,19 @@
 {
-  "description": "MESHAL core: block unsafe commands before they run; at session start add the short MESHAL rules and install SkillSpector in the background if it is missing.",
+  "description": "MESHAL core: check commands and linked-service tools before they run, cap Ralph loops, and at session start add the short MESHAL rules and install pinned tools in the background.",
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "Bash",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.mjs\"" }]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.mjs\"" }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/ralph-guard.mjs\"" }]
       }
     ],
     "SessionStart": [

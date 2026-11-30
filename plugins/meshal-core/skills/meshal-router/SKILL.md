@@ -1,27 +1,49 @@
 ---
 name: meshal-router
-description: Pick the right MESHAL skill for a task. Use at the start of any non-trivial task (design, video, planning, coding, review, audit, research, adding skills) when it is unclear which installed skill fits, or when the user asks which skills exist.
+description: Pick the right MESHAL skill, plugin, command or agent for a task. Use at the start of any non-trivial task (UI, database, deployment, AI features, planning, coding, testing, review, security, monitoring, research, adding skills) when it is unclear which installed capability fits, or when the user asks which skills or plugins exist.
 ---
 
-# MESHAL skill routing
+# MESHAL routing
 
-Use only skills that are enabled in this project (`meshal status` lists them; see docs/USAGE.md in runner5100/MESHAL). Plugin skills are named `plugin:skill`.
+Use only what is enabled in this project (`meshal status` lists it). Skills are named `plugin:skill`; plugin commands are `/plugin:command`. Load a skill only when the task needs it, and use one capability per need. Do not load several overlapping ones "just in case".
 
-| Task | Skill | Notes |
+## By task
+
+| Task | Use | Notes |
 |---|---|---|
-| Find a skill for a new capability | `find-skills:find-skills` | Adding it happens in the MESHAL repository, never here |
-| Is a skill or skill folder safe? | `skill-inspector:skill-inspector` + `skillspector scan <path> --no-llm` | No LLM mode: no API key is approved |
 | New UI, page or component | `frontend-design:frontend-design`, then `ui-ux-pro-max:ui-ux-pro-max` | Direction first, then palettes, fonts, UX and stack rules |
-| Static poster or art (PNG/PDF) | `canvas-design:canvas-design` | |
-| Video from HTML (launch, explainer, charts, captions) | `hyperframes:hyperframes` | Runs `npx hyperframes`, which sends telemetry (opt-out exists) |
-| Short film in a Lemo-OpusCar style | `lemo-opuscar` (optional plugin) | **Non-commercial only.** Ask if the project is commercial; if it is, use hyperframes. Needs ffmpeg 7+ |
-| Multi-step plan from a spec | `writing-plans:writing-plans` | Before writing code |
-| Implement a feature or fix a bug | `test-driven-development:test-driven-development` + `ponytail:ponytail` | Test first, then the simplest change that works |
-| Review a change, commit or PR | `ponytail-review:ponytail-review` | |
-| Quality audit of a whole repository | `ponytail-audit:ponytail-audit` | Only after the owner approves |
-| Security review or pen test | `security-audit:security-audit` | Only after the owner approves |
-| List deferred shortcuts | `ponytail-debt:ponytail-debt` | |
-| Read X, Reddit, YouTube, GitHub, V2EX or Bilibili when built-in reading fails | `agent-reach:agent-reach` | Public reading only; login channels are blocked |
-| Ponytail help or measured impact | `ponytail-help:ponytail-help`, `ponytail-gain:ponytail-gain` | |
+| Test a UI in a real browser, screenshots, end-to-end checks | `playwright` MCP tools | Downloads a browser on first use |
+| Video from HTML / static poster | `hyperframes:hyperframes` / `canvas-design:canvas-design` | Lemo-OpusCar films: non-commercial projects only |
+| Database schema, SQL, RLS, Postgres performance | `supabase:supabase-postgres-best-practices`, `supabase:supabase` | MCP is read-only. Migrations and data writes need the owner's approval |
+| Deploy, env vars, logs, Vercel platform features | `vercel:*` skills (e.g. `vercel:deployments-cicd`, `vercel:env-vars`) | Every deploy, env or domain change needs the owner's approval |
+| AI features and agents (AI SDK, gateway, agent frameworks) | `vercel:ai-sdk`, `vercel:ai-gateway`, `vercel:build-agents` | No model or API key changes without approval |
+| Up-to-date library or framework docs | `context7` MCP tools | Before relying on memory for an API |
+| Plan from a spec | `writing-plans:writing-plans` | Before writing code |
+| Build a whole feature end to end (explore, design, build, review) | `/feature-dev:feature-dev` | Its agents: code-explorer, code-architect, code-reviewer |
+| Implement or fix with tests | `test-driven-development:test-driven-development` + `ponytail:ponytail` | Test first, then the simplest change that works |
+| Repeat a well-defined task until done | `/ralph-loop:ralph-loop "<task>" --max-iterations N --completion-promise DONE` | MESHAL caps it (default 20 iterations, 200k output tokens, 120 minutes). Cancel: `/ralph-loop:cancel-ralph` |
+| Code navigation and type errors (TS/JS) | `typescript-lsp` (automatic) | Language server installed by MESHAL |
+| Large symbol-level refactor in a big codebase | `serena` MCP tools (opt-in) | Its shell tool is blocked; use Bash instead |
+| Quick review of one change | `ponytail-review:ponytail-review` | |
+| Full pull request review | `/pr-review-toolkit:review-pr` | Agents for comments, tests, silent failures, types, simplification |
+| Performance and simplification | `ponytail-review:ponytail-review`, pr-review-toolkit's code-simplifier, `vercel:react-best-practices` | |
+| Deferred shortcuts in the code | `ponytail-debt:ponytail-debt` | |
+| Security review of a project | `security-audit:security-audit` | Only after the owner approves |
+| Passive security warnings while editing | `security-guidance` (opt-in) | Costs money (model reviews); only if the owner enabled it |
+| Is a skill or plugin safe? | `skill-inspector:skill-inspector` + `skillspector scan <path> --no-llm` | |
+| Production errors, stack traces, alerts | `sentry:sentry-debug-issue`, `sentry:sentry-fix-stack-traces` | Sentry changes and Seer analysis need approval |
+| Add Sentry to an app | `sentry:sentry-get-started`, `sentry:sentry-instrument` | |
+| GitHub issues, PRs, Actions (read) | `github` MCP tools | Read-only; `gh` writes need approval |
+| Which Claude Code automations fit this repo | `automation-recommender:claude-automation-recommender` | Recommends only; changes nothing |
+| Find a new skill | `find-skills:find-skills` | Adding it happens in the MESHAL repository, never here |
+| Social sites or web pages built-in reading cannot get | `agent-reach:agent-reach` | Public reading only |
 
-If no listed skill fits, work without one; do not install anything to fill the gap.
+## When two fit
+
+- **Feature work:** `/feature-dev` for a new feature end to end; `writing-plans` for a plan from a written spec; `test-driven-development` while implementing.
+- **Review:** `ponytail-review` for one change; `/pr-review-toolkit:review-pr` for a full PR. Do not run both on the same diff.
+- **Security:** `security-audit` audits on request; `security-guidance` warns while editing (paid, opt-in); `skill-inspector` vets skills.
+- **Code intelligence:** `typescript-lsp` by default; `serena` only for large refactors.
+- **Docs:** `context7` for libraries; `agent-reach` for social or general web content.
+
+If nothing fits, work without a skill; do not install anything to fill the gap.

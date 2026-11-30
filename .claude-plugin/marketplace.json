@@ -7,14 +7,14 @@
   },
   "metadata": {
     "description": "MESHAL: the central library of Claude Code skills, plugins and hooks (agents and MCP servers later) for all projects of runner5100.",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "plugins": [
     {
       "name": "meshal-core",
       "source": "./plugins/meshal-core",
-      "description": "MESHAL library core: safety rules for every project (mandatory SkillSpector scanning, no Agent Reach logins, deferred FreeLLMAPI), task-to-skill routing, and the pinned SkillSpector installer.",
-      "version": "1.0.0",
+      "description": "MESHAL library core: safety rules for every project (mandatory SkillSpector scanning, approval before deploys and writes to Supabase/Vercel/GitHub/Sentry, capped Ralph loops, no Agent Reach logins, deferred FreeLLMAPI), task-to-skill routing, and pinned tool installers.",
+      "version": "1.1.0",
       "category": "core"
     },
     {
@@ -26,12 +26,53 @@
       "license": "MIT"
     },
     {
+      "name": "automation-recommender",
+      "version": "1.0.0",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/claude-code-setup",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "productivity",
+      "license": "Apache-2.0",
+      "description": "Anthropic's claude-code-setup plugin (listed under this name because third-party catalogs may not use claude-* names): read-only analysis that recommends Claude Code automations (hooks, skills, MCP servers, subagents). It changes nothing."
+    },
+    {
       "name": "canvas-design",
       "source": "./plugins/canvas-design",
       "description": "Create beautiful visual art in .png and .pdf documents using design philosophy. You should use this skill when the user asks to create a poster, piece of art, design, or other static piece. Create original visual designs, never copying existing artists' work to avoid copyright violations.",
       "version": "1.0.0",
       "category": "design",
       "license": "Apache-2.0"
+    },
+    {
+      "name": "context7",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "external_plugins/context7",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "research",
+      "license": "Apache-2.0",
+      "description": "Upstash Context7: up-to-date, version-specific library documentation and code examples through its hosted MCP server (read-only). Works without an account (rate limited); an optional API key raises the limits."
+    },
+    {
+      "name": "feature-dev",
+      "version": "1.0.1",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/feature-dev",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "development",
+      "license": "Apache-2.0",
+      "description": "Guided feature development (/feature-dev) with explorer, architect and reviewer agents: understand the codebase, design, build and review a feature end to end."
     },
     {
       "name": "find-skills",
@@ -50,12 +91,26 @@
       "license": "Apache-2.0"
     },
     {
+      "name": "github",
+      "source": "./plugins/github",
+      "description": "Official GitHub MCP server in READ-ONLY mode (api.githubcopilot.com/mcp/readonly): read repositories, issues, pull requests, code and Actions. Needs a GitHub token in GITHUB_PERSONAL_ACCESS_TOKEN set by the owner.",
+      "version": "1.0.0",
+      "category": "development"
+    },
+    {
       "name": "hyperframes",
       "source": "./plugins/hyperframes",
       "description": "Read first to make, edit, animate or render any video with HyperFrames (HTML rendered to video), including launch films, explainers, music videos, charts, maps, vertical clips, title cards, captions and overlays. Holds the render contract, the work loop and what each kind of video needs.",
       "version": "1.0.0",
       "category": "media",
       "license": "Apache-2.0"
+    },
+    {
+      "name": "playwright",
+      "source": "./plugins/playwright",
+      "description": "Microsoft Playwright MCP server (pinned @playwright/mcp 0.0.85): drive a browser to test pages end to end, take screenshots, fill forms and check the UI. No account needed; downloads a browser on first use.",
+      "version": "1.0.0",
+      "category": "testing"
     },
     {
       "name": "ponytail",
@@ -106,12 +161,73 @@
       "license": "MIT"
     },
     {
+      "name": "pr-review-toolkit",
+      "version": "1.0.1",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/pr-review-toolkit",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "review",
+      "license": "Apache-2.0",
+      "description": "Multi-aspect pull request review (/review-pr) with agents for comments, tests, silent failures, type design, code quality and simplification."
+    },
+    {
+      "name": "ralph-loop",
+      "version": "1.0.1",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/ralph-loop",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "automation",
+      "license": "Apache-2.0",
+      "description": "Ralph loop (/ralph-loop): repeats the same task until it is done. MESHAL caps it (iterations, output tokens, minutes; see .claude/meshal.json) because the upstream default is unlimited."
+    },
+    {
       "name": "security-audit",
       "source": "./plugins/security-audit",
       "description": "Security guidance and vulnerability review for codebases, APIs, services, CLI tools, libraries, and daemons. Use for security questions, focused reviews, vulnerability research, security audits, or pen tests. Run the complete workflow only for explicit codebase audit or pen-test requests,...",
       "version": "1.0.0",
       "category": "security",
       "license": "MIT"
+    },
+    {
+      "name": "security-guidance",
+      "version": "2.0.21",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/security-guidance",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "security",
+      "license": "Apache-2.0",
+      "description": "Security warnings on edits plus model-based reviews of every turn's diff and every commit. COSTS MONEY: the reviews run Opus on the owner's account; opt-in only."
+    },
+    {
+      "name": "sentry",
+      "version": "1.4.0",
+      "category": "monitoring",
+      "license": "MIT",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/getsentry/plugin-claude.git",
+        "sha": "73e53541d7af21672e27428c7067f4264b8a3d65"
+      },
+      "description": "Sentry skills and the official Sentry MCP server (OAuth): read errors, stack traces and issues to debug production. MESHAL asks the owner before any change in Sentry."
+    },
+    {
+      "name": "serena",
+      "source": "./plugins/serena",
+      "description": "Serena semantic code tools (pinned v2.1.0, GPL-3.0): symbol search and symbol-level edits for large refactors. Opt-in: its Claude Code context pushes its own tools over Read/Edit and costs tokens; needs uv.",
+      "version": "1.0.0",
+      "category": "development"
     },
     {
       "name": "skill-inspector",
@@ -122,6 +238,14 @@
       "license": "Apache-2.0"
     },
     {
+      "name": "supabase",
+      "source": "./plugins/supabase",
+      "description": "Supabase skills (Postgres best practices, Supabase guidance) and the official Supabase MCP server in READ-ONLY mode (read_only=true). Needs a Supabase sign-in (OAuth) for the MCP tools; writes need the owner's approval.",
+      "version": "1.0.0",
+      "category": "database",
+      "license": "MIT"
+    },
+    {
       "name": "test-driven-development",
       "source": "./plugins/test-driven-development",
       "description": "Use when implementing any feature or bugfix, before writing implementation code",
@@ -130,12 +254,38 @@
       "license": "MIT"
     },
     {
+      "name": "typescript-lsp",
+      "version": "1.0.0",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/typescript-lsp",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "development",
+      "license": "Apache-2.0",
+      "description": "TypeScript/JavaScript language server for code intelligence and diagnostics. MESHAL installs the pinned typescript-language-server 6.1.0 with TypeScript 6.0.3 in the background when this plugin is on."
+    },
+    {
       "name": "ui-ux-pro-max",
       "source": "./plugins/ui-ux-pro-max",
       "description": "UI/UX design intelligence for web, mobile, and desktop. This skill should be used when designing, building, reviewing, or fixing interfaces, including pages, components, design systems, accessibility, interaction, responsive layout, typography, color, charts, and stack-specific UI...",
       "version": "1.0.0",
       "category": "design",
       "license": "MIT"
+    },
+    {
+      "name": "vercel",
+      "version": "0.56.0",
+      "category": "deployment",
+      "license": "Apache-2.0",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/vercel/vercel-plugin.git",
+        "sha": "50af4780eed8b2f69bc2290d20c670744f1e739c"
+      },
+      "description": "Vercel skills, agents and commands, plus the official Vercel MCP server (OAuth). MESHAL asks the owner before any deploy, env or domain change. Sends usage telemetry unless VERCEL_PLUGIN_TELEMETRY=off."
     },
     {
       "name": "writing-plans",

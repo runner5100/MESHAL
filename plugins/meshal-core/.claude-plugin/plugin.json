@@ -1,7 +1,7 @@
 {
   "name": "meshal-core",
-  "version": "1.0.0",
-  "description": "MESHAL library core: safety rules for every project (mandatory SkillSpector scanning, no Agent Reach logins, deferred FreeLLMAPI), task-to-skill routing, and the pinned SkillSpector installer.",
+  "version": "1.1.0",
+  "description": "MESHAL library core: safety rules for every project (mandatory SkillSpector scanning, approval before deploys and writes to Supabase/Vercel/GitHub/Sentry, capped Ralph loops, no Agent Reach logins, deferred FreeLLMAPI), task-to-skill routing, and pinned tool installers.",
   "author": {
     "name": "runner5100",
     "url": "https://github.com/runner5100"

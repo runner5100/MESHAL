@@ -1,0 +1,16 @@
+{
+  "name": "serena",
+  "version": "1.0.0",
+  "description": "Serena semantic code tools (pinned v2.1.0, GPL-3.0): symbol search and symbol-level edits for large refactors. Opt-in: its Claude Code context pushes its own tools over Read/Edit and costs tokens; needs uv.",
+  "author": {
+    "name": "runner5100",
+    "url": "https://github.com/runner5100"
+  },
+  "homepage": "https://github.com/oraios/serena",
+  "repository": "https://github.com/oraios/serena",
+  "keywords": [
+    "meshal",
+    "development"
+  ],
+  "mcpServers": "./.mcp.json"
+}

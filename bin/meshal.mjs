@@ -10,6 +10,8 @@ const SOURCE = process.env.MESHAL_SOURCE || "https://github.com/runner5100/MESHA
 const MP = "meshal";
 const CORE = "meshal-core";
 const LEMO = { marketplace: "lemomo-ai/lemo-opuscar", id: "lemo-opuscar@lemolab", name: "lemolab" };
+// Built-in profiles for library versions that have no catalog/meta.json (v1.0.0).
+// Newer versions ship their own profiles, opt-in list and requirements in catalog/meta.json.
 const PROFILES = {
   minimal: [],
   dev: ["writing-plans", "test-driven-development", "ponytail", "ponytail-review", "ponytail-debt", "ponytail-help"],
@@ -17,7 +19,6 @@ const PROFILES = {
   media: ["hyperframes", "canvas-design"],
   security: ["skill-inspector", "security-audit", "ponytail-audit"],
   research: ["agent-reach", "find-skills"],
-  all: null, // every plugin in the catalog
 };
 // Settings keys meshal may write. Anything else in the project's settings must stay byte-for-byte the same.
 const OWN = (k, sub) => (k === "extraKnownMarketplaces" && [MP, LEMO.name].includes(sub)) ||
@@ -61,7 +62,10 @@ function catalogAt(version) {
     if (r.status !== 0) fail(`cannot read version ${version} of the library: ${(r.stderr || "").trim()}`);
     const show = run("git", ["-C", dir, "show", "HEAD:.claude-plugin/marketplace.json"]);
     if (show.status !== 0) fail(`version ${version} has no .claude-plugin/marketplace.json`);
-    return JSON.parse(show.stdout);
+    const catalog = JSON.parse(show.stdout);
+    const meta = run("git", ["-C", dir, "show", "HEAD:catalog/meta.json"]);
+    catalog.meta = meta.status === 0 ? JSON.parse(meta.stdout) : { profiles: PROFILES, optIn: {}, needs: {} };
+    return catalog;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 function installedHere() {
@@ -126,6 +130,14 @@ function parseFlags(argv) {
   return { flags, rest };
 }
 function requireClaude() { if (run("claude", ["--version"]).status !== 0) fail("Claude Code (the claude command) is not installed"); }
+// Plugins with a cost, a conflict or a licence limit are added only with --opt-in, after reading why.
+function checkOptIn(names, optIn, flags) {
+  const flagged = names.filter((n) => n in optIn);
+  if (!flagged.length) return;
+  const why = flagged.map((n) => `  - ${n}: ${optIn[n]}`).join("\n");
+  if (!flags["opt-in"]) fail(`these plugins need explicit consent:\n${why}\nRe-run with --opt-in if the owner accepts this.`);
+  say(`! adding opt-in plugins:\n${why}`);
+}
 
 // ---------- commands ----------
 function enable({ flags }) {
@@ -136,11 +148,14 @@ function enable({ flags }) {
   if (!all.includes(version)) fail(`unknown version ${version}; available: ${all.join(", ")}`);
   const catalog = catalogAt(version);
   const names = catalog.plugins.map((p) => p.name);
+  const { profiles = PROFILES, optIn = {} } = catalog.meta;
   const profile = flags.profile || "all";
-  if (!(profile in PROFILES)) fail(`unknown profile ${profile}; choose: ${Object.keys(PROFILES).join(", ")}`);
-  let want = flags.only ? String(flags.only).split(",").map((s) => s.trim()) : (PROFILES[profile] ?? names.filter((n) => n !== CORE));
+  if (profile !== "all" && !(profile in profiles)) fail(`unknown profile ${profile} in ${version}; choose: all, ${Object.keys(profiles).join(", ")}`);
+  let want = flags.only ? String(flags.only).split(",").map((s) => s.trim())
+    : profile === "all" ? names.filter((n) => n !== CORE && !(n in optIn)) : profiles[profile];
   const unknown = want.filter((n) => !names.includes(n));
   if (unknown.length) fail(`not in the library: ${unknown.join(", ")}`);
+  checkOptIn(want, optIn, flags);
   want = [CORE, ...want.filter((n) => n !== CORE)];
   say(`MESHAL ${version} → ${project()}`);
   const added = [];
@@ -168,7 +183,9 @@ function toggle(on, { rest, flags }) {
   if (!rest.length) fail(`usage: meshal ${on ? "on" : "off"} <skill> [more skills]`);
   if (!on && rest.includes(CORE)) fail("meshal-core holds the safety rules and stays on; use `meshal disable` to remove MESHAL");
   const have = new Set(installedHere().map((p) => p.id.split("@")[0]));
-  const names = catalogAt(pinnedVersion()).plugins.map((p) => p.name);
+  const cat = catalogAt(pinnedVersion());
+  const names = cat.plugins.map((p) => p.name);
+  if (on) checkOptIn(rest.filter((n) => !have.has(n)), cat.meta.optIn || {}, flags);
   guarded(() => {
     pointTo(pinnedVersion());
     for (const n of rest) {
@@ -198,7 +215,8 @@ function moveTo(target, label) {
     }
   });
   record(target);
-  const fresh = [...names].filter((n) => !mine.some((p) => p.id === `${n}@${MP}`));
+  const before = new Set(catalogAt(current).plugins.map((p) => p.name));
+  const fresh = [...names].filter((n) => !before.has(n) && !mine.some((p) => p.id === `${n}@${MP}`));
   if (fresh.length && label === "update") say(`  new in ${target} (not enabled): ${fresh.join(", ")}  → meshal on <name>`);
   say(`✓ ${label} done. Restart Claude Code in this project to apply. Undo: meshal rollback ${current}`);
 }
@@ -245,13 +263,17 @@ function status() {
   say(`MESHAL:   ${pinned || "not enabled"}${pinned && latest && pinned !== latest ? `   (update available: ${latest})` : pinned ? "   (latest)" : ""}`);
   if (!pinned) return;
   const mine = new Map(installedHere().map((p) => [p.id.split("@")[0], p]));
-  const newest = new Map(catalogAt(latest).plugins.map((p) => [p.name, p.version]));
-  const rows = [["SKILL / PLUGIN", "INSTALLED", "STATE", "LATEST"]];
+  const latestCat = catalogAt(latest);
+  const ver = (p) => p.version || (p.source?.sha ? p.source.sha.slice(0, 12) : "-");
+  const newest = new Map(latestCat.plugins.map((p) => [p.name, ver(p)]));
+  const needs = latestCat.meta.needs || {}, optIn = latestCat.meta.optIn || {};
+  const rows = [["SKILL / PLUGIN", "INSTALLED", "STATE", "LATEST", "NEEDS TO WORK"]];
   for (const [n, v] of [...newest].sort()) {
     const p = mine.get(n);
-    rows.push([n, p ? p.version : "-", p ? (p.enabled ? "on" : "off") : "not added", v + (p && p.version !== v ? "  ← update" : "")]);
+    const upd = p && !String(p.version).startsWith(v) && !v.startsWith(String(p.version)) ? "  ← update" : "";
+    rows.push([n, p ? p.version : "-", p ? (p.enabled ? "on" : "off") : (n in optIn ? "opt-in" : "not added"), v + upd, needs[n] ? needs[n].split(";")[0] : ""]);
   }
-  for (const [n, p] of mine) if (!newest.has(n)) rows.push([n, p.version, p.enabled ? "on" : "off", "(removed upstream)"]);
+  for (const [n, p] of mine) if (!newest.has(n)) rows.push([n, p.version, p.enabled ? "on" : "off", "(removed upstream)", ""]);
   const w = rows[0].map((_, i) => Math.max(...rows.map((r) => String(r[i]).length)));
   for (const r of rows) say("  " + r.map((c, i) => String(c).padEnd(w[i])).join("  "));
   const st = readJson(stateFile(), {});
@@ -304,6 +326,17 @@ function doctorProject(ok, bad, warn) {
   const forbidden = ["model", "apiKeyHelper", "env"].filter((k) => s && k in s);
   const backup = readJson(path.join(project(), ".claude", "settings.json.meshal-backup"), null);
   if (backup) forbidden.every((k) => JSON.stringify(backup[k]) === JSON.stringify(s[k])) ? ok("model, API key and env settings unchanged by MESHAL") : bad("model/API key/env settings differ from the pre-MESHAL backup");
+  // The same plugin enabled from another catalog (official, claude.ai-synced) loads its skills and tools twice.
+  const every = JSON.parse(run("claude", ["plugin", "list", "--json"], { cwd: project() }).stdout || "[]");
+  const ours = new Set(mine.filter((p) => p.enabled).map((p) => p.id.split("@")[0]));
+  for (const p of every) {
+    const [name, market] = p.id.split("@");
+    if (market !== MP && ours.has(name) && p.enabled) warn(`${name} is also enabled from ${market}: skills and tools load twice; turn one off`);
+  }
+  const meta = catalogAt(pinned).meta || {};
+  const needsLink = (n) => { const t = meta.needs?.[n] || ""; return !/^nothing/i.test(t) && /sign-in|token|api key/i.test(t); };
+  const waiting = mine.filter((p) => p.enabled && needsLink(p.id.split("@")[0]));
+  if (waiting.length) say(`  i plugins that need an account link to work fully: ${waiting.map((p) => p.id.split("@")[0]).join(", ")} (meshal status shows what each needs)`);
   if (all.at(-1) !== pinned) warn(`update available: ${all.at(-1)} (meshal update)`);
 }
 function doctorLibrary(root, ok, bad, warn) {
@@ -323,7 +356,10 @@ function doctorLibrary(root, ok, bad, warn) {
     const entry = catalog.plugins.find((p) => p.name === d);
     if (entry && entry.version !== m.version) bad(`plugins/${d}: version ${m.version} but marketplace.json says ${entry.version}`);
     if (!m.description || m.description.length < 15) bad(`plugins/${d}: description missing or broken`);
-    if (d !== CORE && !fs.existsSync(path.join(pdir, "LICENSE"))) bad(`plugins/${d}: no LICENSE (required before redistributing)`);
+    // A licence file is required when the plugin redistributes third-party files (skills, agents, commands, hooks).
+    const thirdParty = d !== CORE && ["skills", "agents", "commands", "hooks"].some((s) => fs.existsSync(path.join(pdir, s)));
+    if (thirdParty && !fs.existsSync(path.join(pdir, "LICENSE"))) bad(`plugins/${d}: no LICENSE (required before redistributing)`);
+    if (d !== CORE && !fs.existsSync(path.join(pdir, "UPSTREAM.md"))) warn(`plugins/${d}: no UPSTREAM.md (where it comes from and what MESHAL changed)`);
     for (const k of ["model", "env", "apiKeyHelper", "permissions"]) if (k in m) bad(`plugins/${d}: plugin.json sets "${k}" (model/key/permission settings are not allowed)`);
     const sk = path.join(pdir, "skills");
     if (fs.existsSync(sk)) for (const s of fs.readdirSync(sk)) {
@@ -343,6 +379,16 @@ function doctorLibrary(root, ok, bad, warn) {
     if (fs.existsSync(sc)) for (const f of fs.readdirSync(sc).filter((f) => f.endsWith(".sh"))) if (run("bash", ["-n", path.join(sc, f)]).status !== 0) bad(`plugins/${d}/scripts/${f}: syntax error`);
   }
   ok(`${valid}/${dirs.length} plugins pass claude plugin validate --strict`);
+  const external = catalog.plugins.filter((p) => typeof p.source === "object");
+  for (const p of external) if (!/^[0-9a-f]{40}$/.test(p.source.sha || "")) bad(`${p.name}: external source is not pinned to a full commit sha`);
+  if (external.length) ok(`${external.length} external plugins pinned to exact commits`);
+  const meta = readJson(path.join(root, "catalog", "meta.json"), null);
+  if (meta) {
+    const known = new Set(catalog.plugins.map((p) => p.name));
+    for (const [prof, list] of Object.entries(meta.profiles || {})) for (const n of list) if (!known.has(n)) bad(`profile ${prof}: unknown plugin ${n}`);
+    for (const [prof, list] of Object.entries(meta.profiles || {})) for (const n of list) if (n in (meta.optIn || {})) bad(`profile ${prof} includes opt-in plugin ${n}; opt-in plugins are added only on request`);
+    ok(`profiles valid: ${Object.keys(meta.profiles || {}).join(", ")}`);
+  }
   const guard = path.join(root, "plugins", CORE, "hooks", "guard.mjs");
   guardSelfTest(guard) ? ok("safety guard self-test passed") : bad("safety guard self-test failed");
   for (const l of fs.readdirSync(path.join(root, ".agents", "skills"))) {
@@ -439,8 +485,9 @@ function help() {
   say(`meshal: use the MESHAL skill library in this project (official Claude Code plugins)
 
 In any project:
-  enable [--profile all|dev|design|media|security|research|minimal] [--only a,b] [--version vX.Y.Z] [--with-lemo]
-  on <skill...>          turn a skill on (adds it if needed)
+  enable [--profile all|exec-ai|dev|design|media|security|research|minimal] [--only a,b] [--version vX.Y.Z] [--opt-in] [--with-lemo]
+  (profiles come from the library version; opt-in plugins (cost or conflict) need --opt-in)
+  on <skill...> [--opt-in]  turn a skill or plugin on (adds it if needed)
   off <skill...>         turn a skill off in this project only
   status                 skills here, versions, on/off, updates available
   update [--to vX.Y.Z]   move this project to the newest (or a given) version

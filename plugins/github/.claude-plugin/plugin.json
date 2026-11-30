@@ -1,0 +1,16 @@
+{
+  "name": "github",
+  "version": "1.0.0",
+  "description": "Official GitHub MCP server in READ-ONLY mode (api.githubcopilot.com/mcp/readonly): read repositories, issues, pull requests, code and Actions. Needs a GitHub token in GITHUB_PERSONAL_ACCESS_TOKEN set by the owner.",
+  "author": {
+    "name": "runner5100",
+    "url": "https://github.com/runner5100"
+  },
+  "homepage": "https://github.com/github/github-mcp-server",
+  "repository": "https://github.com/github/github-mcp-server",
+  "keywords": [
+    "meshal",
+    "development"
+  ],
+  "mcpServers": "./.mcp.json"
+}

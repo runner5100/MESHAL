@@ -1,0 +1,47 @@
+{
+  "$comment": "MESHAL metadata read by bin/meshal.mjs at the project's pinned version: profiles, opt-in plugins, what each plugin needs to really work, and overlaps.",
+  "profiles": {
+    "minimal": [],
+    "dev": ["writing-plans", "test-driven-development", "ponytail", "ponytail-review", "ponytail-debt", "ponytail-help"],
+    "design": ["frontend-design", "ui-ux-pro-max", "canvas-design"],
+    "media": ["hyperframes", "canvas-design"],
+    "security": ["skill-inspector", "security-audit", "ponytail-audit"],
+    "research": ["agent-reach", "find-skills"],
+    "exec-ai": [
+      "frontend-design", "ui-ux-pro-max", "playwright",
+      "supabase", "vercel",
+      "context7", "feature-dev", "writing-plans", "test-driven-development", "ponytail", "ralph-loop",
+      "security-audit", "skill-inspector",
+      "pr-review-toolkit", "ponytail-review", "ponytail-debt", "typescript-lsp",
+      "sentry", "github", "automation-recommender", "find-skills"
+    ]
+  },
+  "optIn": {
+    "security-guidance": "costs money: model reviews (Opus) of every turn's diff and every commit on the owner's account",
+    "serena": "its Claude Code context pushes its own tools over Read/Edit and loads many tools; use for large refactors only",
+    "lemo-opuscar": "non-commercial licence (CC-BY-NC-4.0)"
+  },
+  "needs": {
+    "supabase": "Supabase sign-in (OAuth) for the MCP tools; skills work without it",
+    "vercel": "Vercel sign-in (OAuth) for the MCP tools; skills work without it",
+    "github": "GITHUB_PERSONAL_ACCESS_TOKEN set by the owner (read-only fine-grained token recommended)",
+    "sentry": "Sentry sign-in (OAuth) for the MCP tools; skills work without it",
+    "context7": "nothing (free, rate limited); optional Context7 API key",
+    "playwright": "nothing; downloads a browser on first use",
+    "serena": "uv (uvx); first start downloads Serena",
+    "typescript-lsp": "typescript-language-server (installed by MESHAL in the background)",
+    "security-guidance": "the owner's Claude sign-in or API key; every review is billed",
+    "agent-reach": "nothing for public reading (logins are blocked)",
+    "hyperframes": "npx hyperframes (downloads on first use)"
+  },
+  "overlaps": [
+    ["feature-dev", "writing-plans", "test-driven-development", "end-to-end guided feature: feature-dev; plan from a spec: writing-plans; implementation discipline: test-driven-development"],
+    ["pr-review-toolkit", "ponytail-review", "feature-dev", "quick review of one change: ponytail-review; full multi-aspect PR review: pr-review-toolkit; review inside a feature-dev run: feature-dev's reviewer"],
+    ["security-audit", "security-guidance", "skill-inspector", "audit a project on request: security-audit; passive warnings while editing: security-guidance (opt-in, paid); is a skill safe: skill-inspector"],
+    ["serena", "typescript-lsp", "LSP diagnostics and navigation: typescript-lsp (always on); symbol-level refactors in large codebases: serena (opt-in)"],
+    ["context7", "agent-reach", "library and framework docs: context7; social sites and general web pages: agent-reach"],
+    ["playwright", "hyperframes", "testing web UIs in a browser: playwright; rendering video from HTML: hyperframes"],
+    ["ralph-loop", "feature-dev", "a well-defined task to repeat until done (with limits): ralph-loop; designing a new feature: feature-dev"]
+  ],
+  "duplicatesElsewhere": ["vercel", "github", "supabase", "sentry", "context7", "playwright", "serena", "feature-dev", "pr-review-toolkit", "security-guidance", "typescript-lsp", "ralph-loop", "automation-recommender"]
+}

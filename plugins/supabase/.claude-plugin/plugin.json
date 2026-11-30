@@ -1,0 +1,18 @@
+{
+  "name": "supabase",
+  "version": "1.0.0",
+  "description": "Supabase skills (Postgres best practices, Supabase guidance) and the official Supabase MCP server in READ-ONLY mode (read_only=true). Needs a Supabase sign-in (OAuth) for the MCP tools; writes need the owner's approval.",
+  "author": {
+    "name": "runner5100",
+    "url": "https://github.com/runner5100"
+  },
+  "homepage": "https://github.com/supabase-community/supabase-plugin",
+  "repository": "https://github.com/supabase-community/supabase-plugin",
+  "license": "MIT",
+  "keywords": [
+    "meshal",
+    "database"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

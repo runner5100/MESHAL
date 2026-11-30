@@ -1,0 +1,16 @@
+{
+  "name": "playwright",
+  "version": "1.0.0",
+  "description": "Microsoft Playwright MCP server (pinned @playwright/mcp 0.0.85): drive a browser to test pages end to end, take screenshots, fill forms and check the UI. No account needed; downloads a browser on first use.",
+  "author": {
+    "name": "runner5100",
+    "url": "https://github.com/runner5100"
+  },
+  "homepage": "https://github.com/microsoft/playwright-mcp",
+  "repository": "https://github.com/microsoft/playwright-mcp",
+  "keywords": [
+    "meshal",
+    "testing"
+  ],
+  "mcpServers": "./.mcp.json"
+}

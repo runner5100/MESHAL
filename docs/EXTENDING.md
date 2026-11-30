@@ -34,4 +34,13 @@ Add `plugins/<name>/hooks/hooks.json` and refer to scripts with `${CLAUDE_PLUGIN
 
 ## Third-party plugins
 
+**Preferred: reference, don't copy.** Add an entry to `catalog/external.json` with the official source pinned to a full commit SHA:
+- `{"source":"git-subdir","url":...,"path":...,"ref":...,"sha":...}` for a plugin inside a larger repository.
+- `{"source":"url","url":...,"sha":...}` for a plugin repository.
+
+Then run `node scripts/build-catalog.mjs` and `node bin/meshal.mjs doctor`. To change only a setting (for example a read-only URL or a pinned package version), make a small wrapper in `plugins/<name>/` containing just that file, and explain it in `UPSTREAM.md`. Third-party catalogs may not use `claude-*` names, so list such plugins under a descriptive name.
+
+Profiles, opt-in plugins (cost, conflict, licence) and what each plugin needs live in `catalog/meta.json`. A profile may not include an opt-in plugin.
+
+
 Prefer referencing the author's own marketplace (like `--with-lemo` does) over copying it. If you copy it, the licence must allow redistribution and every file must be scanned.

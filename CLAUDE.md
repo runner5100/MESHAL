@@ -26,6 +26,8 @@ MESHAL مكتبة مركزية لقدرات Claude Code: مهارات (Skills)،
 | `.claude-plugin/marketplace.json` | فهرس المكتبة (متجر إضافات رسمي باسم `meshal`)، يُولَّد بـ `node scripts/build-catalog.mjs` |
 | `plugins/meshal-core/` | القواعد الأمنية لكل المشاريع (hook يمنع الأوامر الخطرة)، وتذكير قصير عند بدء الجلسة، ومهارة التوجيه `meshal-router`، ومثبّت SkillSpector بإصدار مثبّت |
 | `plugins/<مهارة>/` | إضافة مستقلة لكل مهارة: `skills/<مهارة>/` (ملفات المصدر دون تعديل) و`LICENSE` و`UPSTREAM.md` |
+| `catalog/external.json` | إضافات خارجية مثبّتة على commit محدد من مصدرها الرسمي (لا تُنسخ ملفاتها) |
+| `catalog/meta.json` | المجموعات (profiles) والإضافات الاختيارية (opt-in) وما تحتاجه كل إضافة لتعمل |
 | `.agents/skills/<مهارة>` | روابط توافق إلى `plugins/<مهارة>/skills/<مهارة>`، ليعمل هذا المستودع نفسه كما كان |
 | `bin/meshal.mjs` | أداة الأوامر (Node، بلا اعتماديات) |
 | `docs/` | دليل الاستخدام، والتوسعة، والتراخيص، وإعداد الأدوات، وسجل الفحص |
@@ -34,7 +36,7 @@ MESHAL مكتبة مركزية لقدرات Claude Code: مهارات (Skills)،
 
 ## اختيار المهارة حسب المهمة
 
-الجدول الكامل في مهارة `meshal-router` (`plugins/meshal-core/skills/meshal-router/SKILL.md`). في هذا المستودع تُستدعى المهارات بأسمائها المباشرة، مثل `ponytail`. أما في المشاريع المفعّل فيها MESHAL فتُستدعى بصيغة `plugin:skill`، مثل `ponytail:ponytail`.
+الجدول الكامل للمهارات والإضافات في مهارة `meshal-router`، والتفاصيل في `docs/PLUGINS.md` (`plugins/meshal-core/skills/meshal-router/SKILL.md`). في هذا المستودع تُستدعى المهارات بأسمائها المباشرة، مثل `ponytail`. أما في المشاريع المفعّل فيها MESHAL فتُستدعى بصيغة `plugin:skill`، مثل `ponytail:ponytail`.
 
 ## العمل على المكتبة
 
@@ -59,5 +61,14 @@ MESHAL مكتبة مركزية لقدرات Claude Code: مهارات (Skills)،
 - تثبيت أي إضافة خارجية أو إضافة متجرها (`claude plugin install` و`claude plugin marketplace add`)، باستثناء إضافات MESHAL.
 - أوامر `agent-reach login` و`configure` و`browser use|profiles`.
 - تثبيت FreeLLMAPI أو تشغيلها.
+- أداة Serena لتنفيذ أوامر الشل.
+
+ويطلب موافقة المالك (ask) قبل:
+- النشر على Vercel.
+- ترحيل قاعدة بيانات حقيقية أو تعديل الأسرار.
+- النشر عبر `gh` (دمج pull request، إنشاء إصدار، تشغيل workflow).
+- أي أداة كتابة لـ Supabase أو Vercel أو GitHub أو Sentry.
+
+ويحدّ hook آخر (`ralph-guard.mjs`) من حلقات Ralph Loop.
 
 لا تحاول الالتفاف على الـ hook. إذا احتاجت مهمة أحد هذه الأوامر فاطلب موافقة المالك، ودعه ينفّذها بنفسه.

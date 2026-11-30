@@ -1,0 +1,126 @@
+{
+  "$comment": "Plugins MESHAL references at their official source, pinned to an exact commit. Edit, then run node scripts/build-catalog.mjs.",
+  "plugins": [
+    {
+      "name": "context7",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "external_plugins/context7",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "research",
+      "license": "Apache-2.0",
+      "description": "Upstash Context7: up-to-date, version-specific library documentation and code examples through its hosted MCP server (read-only). Works without an account (rate limited); an optional API key raises the limits."
+    },
+    {
+      "name": "feature-dev",
+      "version": "1.0.1",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/feature-dev",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "development",
+      "license": "Apache-2.0",
+      "description": "Guided feature development (/feature-dev) with explorer, architect and reviewer agents: understand the codebase, design, build and review a feature end to end."
+    },
+    {
+      "name": "pr-review-toolkit",
+      "version": "1.0.1",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/pr-review-toolkit",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "review",
+      "license": "Apache-2.0",
+      "description": "Multi-aspect pull request review (/review-pr) with agents for comments, tests, silent failures, type design, code quality and simplification."
+    },
+    {
+      "name": "automation-recommender",
+      "version": "1.0.0",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/claude-code-setup",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "productivity",
+      "license": "Apache-2.0",
+      "description": "Anthropic's claude-code-setup plugin (listed under this name because third-party catalogs may not use claude-* names): read-only analysis that recommends Claude Code automations (hooks, skills, MCP servers, subagents). It changes nothing."
+    },
+    {
+      "name": "typescript-lsp",
+      "version": "1.0.0",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/typescript-lsp",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "development",
+      "license": "Apache-2.0",
+      "description": "TypeScript/JavaScript language server for code intelligence and diagnostics. MESHAL installs the pinned typescript-language-server 6.1.0 with TypeScript 6.0.3 in the background when this plugin is on."
+    },
+    {
+      "name": "ralph-loop",
+      "version": "1.0.1",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/ralph-loop",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "automation",
+      "license": "Apache-2.0",
+      "description": "Ralph loop (/ralph-loop): repeats the same task until it is done. MESHAL caps it (iterations, output tokens, minutes; see .claude/meshal.json) because the upstream default is unlimited."
+    },
+    {
+      "name": "security-guidance",
+      "version": "2.0.21",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/anthropics/claude-plugins-official.git",
+        "path": "plugins/security-guidance",
+        "ref": "main",
+        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
+      },
+      "category": "security",
+      "license": "Apache-2.0",
+      "description": "Security warnings on edits plus model-based reviews of every turn's diff and every commit. COSTS MONEY: the reviews run Opus on the owner's account; opt-in only."
+    },
+    {
+      "name": "vercel",
+      "version": "0.56.0",
+      "category": "deployment",
+      "license": "Apache-2.0",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/vercel/vercel-plugin.git",
+        "sha": "50af4780eed8b2f69bc2290d20c670744f1e739c"
+      },
+      "description": "Vercel skills, agents and commands, plus the official Vercel MCP server (OAuth). MESHAL asks the owner before any deploy, env or domain change. Sends usage telemetry unless VERCEL_PLUGIN_TELEMETRY=off."
+    },
+    {
+      "name": "sentry",
+      "version": "1.4.0",
+      "category": "monitoring",
+      "license": "MIT",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/getsentry/plugin-claude.git",
+        "sha": "73e53541d7af21672e27428c7067f4264b8a3d65"
+      },
+      "description": "Sentry skills and the official Sentry MCP server (OAuth): read errors, stack traces and issues to debug production. MESHAL asks the owner before any change in Sentry."
+    }
+  ]
+}

@@ -7,7 +7,7 @@ MESHAL مكتبة مركزية لمهاراتك. تفعّلها في أي مشر
 ## 0. تجهيز الأمر `meshal` (مرة في كل نافذة طرفية)
 
 ```bash
-alias meshal='npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.0.0.tar.gz'
+alias meshal='npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.1.0.tar.gz'
 ```
 
 بعدها تكتب `meshal <أمر>` داخل مجلد أي مشروع. ولتجعل الأمر دائمًا، أضف السطر نفسه إلى ملف `~/.bashrc` أو `~/.zshrc`.
@@ -15,7 +15,7 @@ alias meshal='npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.0
 يمكن أيضًا كتابة الأمر كاملًا دون تجهيز، مثل:
 
 ```bash
-npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.0.0.tar.gz enable
+npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.1.0.tar.gz enable
 ```
 
 > الصيغة الأقصر `npx -y github:runner5100/MESHAL` لا تعمل مع npm 10.9، بسبب خطأ معروف في npm، لذلك نستخدم رابط الإصدار.
@@ -43,6 +43,7 @@ meshal enable --profile dev
 
 | المجموعة | المحتوى |
 |---|---|
+| `exec-ai` | مجموعة مشروع EXEC AI: واجهات، قواعد بيانات، نشر، وكلاء وذكاء اصطناعي، تخطيط واختبارات، أمن، مراجعة، مراقبة أخطاء |
 | `dev` | تخطيط، اختبارات، مراجعة |
 | `design` | واجهات وتصميم |
 | `media` | فيديو ورسوم |
@@ -54,6 +55,45 @@ meshal enable --profile dev
 ويمكن اختيار مهارات بعينها: `--only ponytail,hyperframes`.
 
 **لمشروع غير تجاري يحتاج أفلام Lemo-OpusCar:** أضف `--with-lemo`.
+
+## 1.1 إضافات تحتاج موافقة صريحة (opt-in)
+
+بعض الإضافات لا تُفعَّل إلا إذا طلبتها صراحةً بالخيار `--opt-in`، لأن فيها تكلفة أو تعارضًا:
+
+| الإضافة | السبب |
+|---|---|
+| `security-guidance` | **تكلفة مالية:** تراجع كل تعديل وكل commit بنموذج Opus على حسابك |
+| `serena` | تدفع Claude لاستخدام أدواتها بدل أدوات القراءة والتعديل، وتستهلك توكنات أكثر |
+
+```bash
+meshal on serena --opt-in
+```
+
+## 1.2 الإضافات التي تحتاج ربط حساب
+
+بعض الإضافات تُثبَّت فورًا، لكن أدواتها المرتبطة بخدمات خارجية لا تعمل حتى تربط حسابك. العمود "NEEDS TO WORK" في `meshal status` يوضح ما تحتاجه كل إضافة:
+
+| الإضافة | ما تحتاجه |
+|---|---|
+| Supabase وVercel وSentry | تسجيل دخول (OAuth) عند أول استخدام لأدواتها. مهاراتها تعمل بدون ذلك |
+| GitHub | رمز وصول تضعه أنت في المتغير `GITHUB_PERSONAL_ACCESS_TOKEN`. يُفضَّل رمز للقراءة فقط |
+| Context7 وPlaywright وTypeScript LSP | لا شيء |
+
+## 1.3 ما يحتاج موافقتك أثناء العمل
+
+يسألك Claude قبل كل من هذه العمليات:
+- النشر على Vercel (`vercel`، `vercel deploy`، `vercel env pull`، وتغيير النطاقات).
+- أي تعديل على قاعدة بيانات حقيقية (`supabase db push`، ومهاجرات Prisma وDrizzle).
+- أي كتابة في Supabase أو Vercel أو GitHub أو Sentry عبر أدواتها.
+- دمج pull request، أو إنشاء إصدار على GitHub، أو تغيير أسرار المستودع.
+
+اتصالا Supabase وGitHub مفتوحان للقراءة فقط من الأساس.
+
+**حلقة Ralph Loop محدودة:** 20 تكرارًا، و200 ألف توكن مخرجات، و120 دقيقة. يمكنك تغيير الحدود في `.claude/meshal.json`:
+
+```json
+{ "ralph": { "maxIterations": 20, "maxOutputTokens": 200000, "maxMinutes": 120 } }
+```
 
 ## 2. معرفة الحالة
 
@@ -124,7 +164,8 @@ meshal disable
 
 ## ملاحظات
 
-- **إصدار الأداة وإصدار المكتبة مستقلان:** أداة v1.0.0 تستطيع تحديث المشروع إلى أي إصدار أحدث من المكتبة. يكفي تغيير الرابط في الـ alias عندما تريد أداة أحدث.
+- **إصدار الأداة وإصدار المكتبة مستقلان:** أداة أي إصدار تستطيع تحديث المشروع إلى أي إصدار أحدث من المكتبة. لكن مجموعة `exec-ai` وخيار `--opt-in` يحتاجان أداة v1.1.0 أو أحدث، لذلك استخدم رابط v1.1.0 في الـ alias.
+- **قائمة الإضافات الكاملة** مع مصادرها وإصداراتها وتكاليفها في `docs/PLUGINS.md`.
 - **بديل إذا لم يعمل npx:** انسخ المستودع ثم استخدم الأداة منه:
 
   ```bash

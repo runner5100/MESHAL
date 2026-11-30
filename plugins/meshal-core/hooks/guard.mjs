@@ -1,6 +1,9 @@
 #!/usr/bin/env node
-// MESHAL PreToolUse guard for Bash commands, active in every project that enables meshal-core.
-// Exit 2 blocks the command and shows the reason to Claude; exit 0 lets it run.
+// MESHAL PreToolUse guard, active in every project that enables meshal-core.
+// Bash commands and MCP tool calls are checked before they run:
+//   block (exit 2)  - never allowed here (unscanned installs, Agent Reach logins, FreeLLMAPI, Serena's shell)
+//   ask (JSON)      - needs the owner's approval each time (deploys, production data, writes to linked services)
+//   allow (exit 0)  - everything else
 import fs from "node:fs";
 import path from "node:path";
 
@@ -13,13 +16,36 @@ process.stdin.on("end", () => {
   } catch {
     process.exit(0);
   }
+  const tool = input?.tool_name || "Bash";
   const cmd = input?.tool_input?.command ?? "";
   const cwd = input?.cwd || process.cwd();
   const block = (why) => {
     process.stderr.write(`Blocked by MESHAL (meshal-core guard): ${why}\n`);
     process.exit(2);
   };
+  const ask = (why) => {
+    process.stdout.write(JSON.stringify({
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: `MESHAL: ${why} Needs the owner's approval.` },
+    }));
+    process.exit(0);
+  };
 
+  // ---------- MCP tools of linked services ----------
+  if (tool.startsWith("mcp__")) {
+    const [, server = "", name = ""] = tool.split("__");
+    const svc = (server.match(/(supabase|vercel|github|sentry|serena)$/) || [])[1];
+    if (!svc) process.exit(0);
+    if (svc === "serena") {
+      if (/shell|execute|command/i.test(name)) block("Serena's shell tool bypasses the command checks; use the Bash tool instead.");
+      process.exit(0); // Serena's symbol tools only read or edit files in the project, like Read/Edit
+    }
+    const readOnly = /^(list|get|search|fetch|read|find|describe|show|retrieve|view|lookup|check|whoami|count|explain|resolve|query_docs|search_docs)(_|$)/i;
+    if (!readOnly.test(name)) ask(`"${name}" on ${svc} may change data, deploy, or spend money.`);
+    process.exit(0);
+  }
+  if (tool !== "Bash") process.exit(0);
+
+  // ---------- Bash ----------
   // Is this the central MESHAL library itself? (its marketplace manifest is named "meshal")
   const isLibrary = (() => {
     let dir = cwd;
@@ -62,5 +88,16 @@ process.stdin.on("end", () => {
       /(^|[;&|]\s*)freellmapi\b/i.test(cmd)) {
     block("FreeLLMAPI installation is deferred until the owner approves it (it changes model settings and API keys).");
   }
+  // 4. Deploys, production data and account changes need the owner's approval.
+  const askRules = [
+    [/(^|[;&|]\s*)(npx\s+|bunx\s+)?vercel(\s+(--prod|--yes|-y|--prebuilt|\.))*\s*($|[;&|])/, "a bare `vercel` command deploys."],
+    [/\bvercel\s+(deploy|promote|rollback|redeploy|remove|rm|alias|domains|dns|certs|link|teams|env\s+(add|rm|remove|update|pull)|project\s+(add|rm|remove)|integration\s+add|blob\s+(put|del)|flags\s+(create|set|enable|disable|rollout|archive|rm))\b/, "this Vercel command deploys, pulls secrets or changes the account."],
+    [/\bsupabase\s+(db\s+(push|reset)|migration\s+(up|repair|squash)|functions\s+(deploy|delete)|secrets\s+(set|unset)|projects\s+(create|delete)|branches\s+(create|delete)|storage\s+(rm|cp|mv)|link)\b/, "this Supabase command changes a real database, functions or secrets."],
+    [/\b(prisma\s+(migrate\s+(deploy|reset|resolve)|db\s+(push|execute))|drizzle-kit\s+(push|migrate)|knex\s+migrate|sequelize(-cli)?\s+db:migrate)\b/, "this command migrates a database."],
+    [/\bgh\s+(pr\s+merge|release\s+(create|delete|edit|upload)|repo\s+(create|delete|edit|rename|archive)|secret\s+(set|delete)|variable\s+(set|delete)|workflow\s+(run|enable|disable))\b/, "this GitHub command publishes or changes the repository."],
+    [/\bgh\s+api\b[^\n;&|]*(-X|--method)\s*(POST|PUT|PATCH|DELETE)\b/i, "this GitHub API call writes."],
+    [/\bcurl\b[^\n;&|]*((-X|--request)\s*(POST|PUT|PATCH|DELETE)|\s(-d|--data[\w-]*)\s)[^\n;&|]*(sentry\.io|api\.vercel\.com|supabase\.(co|com)|api\.github\.com)/i, "this request writes to Sentry, Vercel, Supabase or GitHub."],
+  ];
+  for (const [re, why] of askRules) if (re.test(cmd)) ask(why);
   process.exit(0);
 });
