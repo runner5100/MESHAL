@@ -8,7 +8,12 @@
   - **Pinned to exact commits of their official sources:** context7, feature-dev, pr-review-toolkit, automation-recommender (Anthropic's claude-code-setup), typescript-lsp, ralph-loop, security-guidance, vercel, sentry.
   - **MESHAL wrappers** that change only a setting: supabase (MCP `read_only=true`, upstream skills unchanged), github (official `/mcp/readonly` endpoint), playwright (`@playwright/mcp` pinned to 0.0.85), serena (pinned to v2.1.0).
 - **`exec-ai` profile** (21 plugins plus meshal-core). Profiles, opt-in plugins and requirements now ship with each library version in `catalog/meta.json`.
-- **Opt-in plugins** (`--opt-in`): security-guidance (paid model reviews) and serena (tool conflict, token cost).
+- **Opt-in plugin** (`--opt-in`): serena (tool conflict, token cost).
+- **security-guidance**: MESHAL warnings-only build (2.0.21-meshal.1), in exec-ai. Every model review, the snapshot hook and the SDK install are removed; verified: no network calls and no review agent.
+- **vercel**: MESHAL build (0.56.0-meshal.1). Telemetry is off in every hook (verified: no requests), and the session-start text injection (~3,200 tokens per session) is removed; that knowledge stays in `vercel:knowledge-update`.
+- **Duplicates**: a same-named plugin enabled from another catalog (e.g. `vercel@synced`) is turned off in that project only and restored on `off` or `disable`; the account is untouched.
+- **luxury-web-design** (new, MESHAL-authored): premium website and platform design with a Playwright visual audit; in the `exec-ai` and `design` profiles; meshal-router picks it for premium-site requests.
+- **Tokens**: exec-ai always-on cost is about 10,700 + 220 tokens, about 3,000 less than before; find-skills and automation-recommender are now on demand.
 - **meshal-core 1.1.0:**
   - The guard **asks** before deploys, real-database migrations, secrets, GitHub publishing and writes through Supabase, Vercel, GitHub or Sentry tools.
   - It **blocks** Serena's shell tool.

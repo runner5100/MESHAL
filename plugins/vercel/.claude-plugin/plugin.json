@@ -1,0 +1,27 @@
+{
+  "name": "vercel",
+  "version": "0.56.0-meshal.1",
+  "description": "Vercel's official plugin (0.56.0) in a MESHAL build: 40 skills, 3 agents, 4 commands and the Vercel MCP server, with telemetry off and no session-start text injection (its knowledge stays available on demand in vercel:knowledge-update). Deploys and env/domain changes need the owner's approval.",
+  "author": {
+    "name": "runner5100",
+    "url": "https://github.com/runner5100"
+  },
+  "homepage": "https://github.com/vercel/vercel-plugin",
+  "repository": "https://github.com/vercel/vercel-plugin",
+  "license": "Apache-2.0",
+  "keywords": [
+    "meshal",
+    "deployment"
+  ],
+  "commands": [
+    "./commands/bootstrap.md",
+    "./commands/deploy.md",
+    "./commands/env.md",
+    "./commands/status.md"
+  ],
+  "agents": [
+    "./agents/ai-architect.md",
+    "./agents/deployment-expert.md",
+    "./agents/performance-optimizer.md"
+  ]
+}

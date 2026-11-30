@@ -85,32 +85,6 @@
       "description": "Ralph loop (/ralph-loop): repeats the same task until it is done. MESHAL caps it (iterations, output tokens, minutes; see .claude/meshal.json) because the upstream default is unlimited."
     },
     {
-      "name": "security-guidance",
-      "version": "2.0.21",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/anthropics/claude-plugins-official.git",
-        "path": "plugins/security-guidance",
-        "ref": "main",
-        "sha": "0fbfda5a91f4adc311daca25acc99132f40f0b6e"
-      },
-      "category": "security",
-      "license": "Apache-2.0",
-      "description": "Security warnings on edits plus model-based reviews of every turn's diff and every commit. COSTS MONEY: the reviews run Opus on the owner's account; opt-in only."
-    },
-    {
-      "name": "vercel",
-      "version": "0.56.0",
-      "category": "deployment",
-      "license": "Apache-2.0",
-      "source": {
-        "source": "url",
-        "url": "https://github.com/vercel/vercel-plugin.git",
-        "sha": "50af4780eed8b2f69bc2290d20c670744f1e739c"
-      },
-      "description": "Vercel skills, agents and commands, plus the official Vercel MCP server (OAuth). MESHAL asks the owner before any deploy, env or domain change. Sends usage telemetry unless VERCEL_PLUGIN_TELEMETRY=off."
-    },
-    {
       "name": "sentry",
       "version": "1.4.0",
       "category": "monitoring",

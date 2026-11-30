@@ -1,0 +1,17 @@
+{
+  "description": "MESHAL warnings-only build of Anthropic's security-guidance 2.0.21 (modified by MESHAL: only the PostToolUse pattern warnings on file edits are kept, with every model review switched off; the SessionStart SDK install, UserPromptSubmit snapshot, Stop review and commit/push reviews are removed). No model calls, no cost.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ENABLE_CODE_SECURITY_REVIEW=0 ENABLE_STOP_REVIEW=0 ENABLE_COMMIT_REVIEW=0 bash \"${CLAUDE_PLUGIN_ROOT}/hooks/sg-python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/security_reminder_hook.py\"",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -21,8 +21,10 @@ const PROFILES = {
   research: ["agent-reach", "find-skills"],
 };
 // Settings keys meshal may write. Anything else in the project's settings must stay byte-for-byte the same.
+// Also owned: duplicates MESHAL turned off in this project only (recorded in .claude/meshal.json "silenced").
+const SILENCED = new Set();
 const OWN = (k, sub) => (k === "extraKnownMarketplaces" && [MP, LEMO.name].includes(sub)) ||
-  (k === "enabledPlugins" && (sub.endsWith("@" + MP) || sub === LEMO.id));
+  (k === "enabledPlugins" && (sub.endsWith("@" + MP) || sub === LEMO.id || SILENCED.has(sub)));
 
 // ---------- helpers ----------
 const say = (...a) => console.log(...a);
@@ -94,6 +96,7 @@ function canonical(v) {
 }
 // Run an action that changes settings; on any failure put the settings file back exactly and run `undo`.
 function guarded(action, undo = () => {}) {
+  loadSilenced();
   const file = settingsFile();
   const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
   if (before !== null) {
@@ -129,6 +132,49 @@ function parseFlags(argv) {
   }
   return { flags, rest };
 }
+// ---------- duplicates: the same plugin enabled from another catalog (official, claude.ai-synced) ----------
+// MESHAL turns the other copy off in THIS project only (project scope; the account and other projects keep it),
+// records it, and turns it back on when the MESHAL copy is turned off or MESHAL is removed.
+function loadSilenced() {
+  const m = readJson(stateFile(), {}).silenced || {};
+  for (const id of Object.keys(m)) SILENCED.add(id);
+  return m;
+}
+function saveSilenced(map) {
+  const st = readJson(stateFile(), { history: [] });
+  st.silenced = map;
+  writeJson(stateFile(), st);
+}
+function silenceDuplicates(names) {
+  const map = loadSilenced();
+  const explicit = readJson(settingsFile(), {})?.enabledPlugins || {};
+  for (const p of JSON.parse(claude(["plugin", "list", "--json"], { quiet: true }))) {
+    const [name, market] = p.id.split("@");
+    if (market === MP || !names.includes(name) || !p.enabled || SILENCED.has(p.id)) continue;
+    if (p.id in explicit) { say(`  ! ${p.id} is set explicitly in this project; left as is (it duplicates ${name}@${MP})`); continue; }
+    claude(["plugin", "disable", p.id, "--scope", "project"], { quiet: true });
+    SILENCED.add(p.id);
+    map[p.id] = name;
+    say(`  ~ ${p.id} turned off in this project only (duplicate of ${name}@${MP}); your account keeps it`);
+  }
+  saveSilenced(map);
+}
+function restoreDuplicates(names) {
+  const map = loadSilenced();
+  const s = readJson(settingsFile(), null);
+  for (const [id, name] of Object.entries(map)) {
+    if (names && !names.includes(name)) continue;
+    if (s?.enabledPlugins && id in s.enabledPlugins) {
+      delete s.enabledPlugins[id];
+      if (!Object.keys(s.enabledPlugins).length) delete s.enabledPlugins;
+    }
+    delete map[id];
+    say(`  ~ ${id} follows your account setting again in this project`);
+  }
+  if (s) writeJson(settingsFile(), s);
+  saveSilenced(map);
+}
+
 function requireClaude() { if (run("claude", ["--version"]).status !== 0) fail("Claude Code (the claude command) is not installed"); }
 // Plugins with a cost, a conflict or a licence limit are added only with --opt-in, after reading why.
 function checkOptIn(names, optIn, flags) {
@@ -172,6 +218,7 @@ function enable({ flags }) {
       claude(["plugin", "install", LEMO.id, "--scope", "project"]);
       added.push(LEMO.id);
     }
+    silenceDuplicates(want);
   }, () => { for (const id of added) run("claude", ["plugin", "uninstall", id, "--scope", "project"], { cwd: project() }); });
   record(version, { lemo: !!flags["with-lemo"] });
   say(`✓ enabled ${want.length} MESHAL plugins (${version}). Restart Claude Code in this project to load them.`);
@@ -193,6 +240,7 @@ function toggle(on, { rest, flags }) {
       if (on && !have.has(n)) claude(["plugin", "install", `${n}@${MP}`, "--scope", "project"]);
       else claude(["plugin", on ? "enable" : "disable", `${n}@${MP}`, "--scope", "project"]);
     }
+    if (on) silenceDuplicates(rest); else restoreDuplicates(rest);
   });
   say("✓ done. Restart Claude Code in this project to apply.");
 }
@@ -237,6 +285,7 @@ function disable() {
   const mine = installedHere();
   const st = readJson(stateFile(), {});
   guarded(() => {
+    restoreDuplicates(null);
     for (const p of mine) claude(["plugin", "uninstall", p.id, "--scope", "project"]);
     if (st.lemo) claude(["plugin", "uninstall", LEMO.id, "--scope", "project"]);
     // Remove only meshal's own declarations from this project's settings (other projects are untouched).
@@ -357,9 +406,10 @@ function doctorLibrary(root, ok, bad, warn) {
     if (entry && entry.version !== m.version) bad(`plugins/${d}: version ${m.version} but marketplace.json says ${entry.version}`);
     if (!m.description || m.description.length < 15) bad(`plugins/${d}: description missing or broken`);
     // A licence file is required when the plugin redistributes third-party files (skills, agents, commands, hooks).
-    const thirdParty = d !== CORE && ["skills", "agents", "commands", "hooks"].some((s) => fs.existsSync(path.join(pdir, s)));
+    const own = d === CORE || (m.keywords || []).includes("meshal-authored");
+    const thirdParty = !own && ["skills", "agents", "commands", "hooks"].some((s) => fs.existsSync(path.join(pdir, s)));
     if (thirdParty && !fs.existsSync(path.join(pdir, "LICENSE"))) bad(`plugins/${d}: no LICENSE (required before redistributing)`);
-    if (d !== CORE && !fs.existsSync(path.join(pdir, "UPSTREAM.md"))) warn(`plugins/${d}: no UPSTREAM.md (where it comes from and what MESHAL changed)`);
+    if (!own && !fs.existsSync(path.join(pdir, "UPSTREAM.md"))) warn(`plugins/${d}: no UPSTREAM.md (where it comes from and what MESHAL changed)`);
     for (const k of ["model", "env", "apiKeyHelper", "permissions"]) if (k in m) bad(`plugins/${d}: plugin.json sets "${k}" (model/key/permission settings are not allowed)`);
     const sk = path.join(pdir, "skills");
     if (fs.existsSync(sk)) for (const s of fs.readdirSync(sk)) {

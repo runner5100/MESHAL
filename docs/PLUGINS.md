@@ -8,10 +8,10 @@ Every plugin can be turned on or off per project (`meshal on|off <name>`). Opt-i
 | Plugin | What it does | Source (pinned) | Works right away? | Approval / cost | Always-on |
 |---|---|---|---|---|---|
 | supabase | Postgres and Supabase skills + Supabase MCP | MESHAL wrapper of supabase-community/supabase-plugin @ 2c6d02d (0.1.16) | Skills yes; MCP needs Supabase sign-in (OAuth) | MCP in **read-only** mode (`read_only=true`); `supabase db push/reset`, migrations, function deploys, secrets: **ask** | ~640 tok |
-| vercel | 40 Vercel skills, 3 agents, 4 commands + Vercel MCP | vercel/vercel-plugin @ 50af478 (0.56.0) | Skills yes; MCP needs Vercel sign-in (OAuth) | Deploys, env pull/changes, domains: **ask**. Telemetry on unless `VERCEL_PLUGIN_TELEMETRY=off`. Domain purchases cost money (ask) | ~5,400 tok |
+| vercel | 40 Vercel skills, 3 agents, 4 commands + Vercel MCP | MESHAL build of vercel/vercel-plugin @ 50af478 (0.56.0-meshal.1) | Skills yes; MCP needs Vercel sign-in (OAuth) | Deploys, env pull/changes, domains: **ask**. **Telemetry off** (verified: no requests). Session-start text injection removed (~3,200 tokens per session); that knowledge stays in `vercel:knowledge-update` | ~5,400 tok |
 | context7 | Current library and framework docs | claude-plugins-official @ 0fbfda5 | Yes (free, rate limited) | Read-only; optional API key | ~0 |
 | playwright | Browser automation and UI testing | MESHAL wrapper, `@playwright/mcp@0.0.85` | Yes (downloads a browser on first use) | None | ~0 |
-| security-guidance | Security warnings on edits + model reviews of diffs and commits | claude-plugins-official @ 0fbfda5 (2.0.21) | Yes, with the owner's Claude sign-in | **Opt-in, costs money:** Opus reviews on every turn and commit. Pattern warnings only: `ENABLE_CODE_SECURITY_REVIEW=0` (owner's choice) | ~0 (hooks) |
+| security-guidance | Security warnings while editing (XSS, injection, secrets, unsafe deserialization…) | MESHAL **warnings-only** build of claude-plugins-official @ 0fbfda5 (2.0.21-meshal.1) | Yes | **No cost:** every model review and the SDK install removed (verified: 0 network calls, no review agent) | ~0 (hooks) |
 | feature-dev | `/feature-dev` guided feature workflow + 3 agents | claude-plugins-official @ 0fbfda5 (1.0.1) | Yes | None | ~240 tok |
 | github | GitHub MCP (repos, issues, PRs, Actions) | MESHAL wrapper, official remote server `/mcp/readonly` | Needs `GITHUB_PERSONAL_ACCESS_TOKEN` (owner) | **Read-only endpoint**; `gh` merges, releases, secrets, workflow runs: **ask** | ~0 |
 | sentry | 8 Sentry skills + Sentry MCP | getsentry/plugin-claude @ 73e5354 (1.4.0) | Skills yes; MCP needs Sentry sign-in (OAuth) | Any non-read Sentry tool, Seer analysis, alert creation: **ask** | ~1,070 tok |
@@ -20,6 +20,12 @@ Every plugin can be turned on or off per project (`meshal on|off <name>`). Opt-i
 | typescript-lsp | TS/JS language server | claude-plugins-official @ 0fbfda5 (1.0.0) | Yes; MESHAL installs typescript-language-server 6.1.0 + TypeScript 6.0.3 | None | ~0 |
 | automation-recommender | Anthropic's **claude-code-setup**: recommends Claude Code automations | claude-plugins-official @ 0fbfda5 (1.0.0) | Yes | Read-only, changes nothing | ~140 tok |
 | ralph-loop | `/ralph-loop` repeats a task until done | claude-plugins-official @ 0fbfda5 (1.0.1) | Yes | **Capped by MESHAL:** 20 iterations, 200,000 output tokens, 120 minutes (owner can change in `.claude/meshal.json`) | ~90 tok |
+
+## Added with v1.1.0: luxury-web-design (MESHAL-authored)
+
+| Plugin | What it does | Works right away? | Always-on |
+|---|---|---|---|
+| luxury-web-design | A studio-in-a-skill for premium sites and platforms: three creative directions, a design system, Arabic/English RTL, motion, conversion, performance and accessibility gates, a Playwright visual audit (`scripts/visual-audit.mjs`) and a score out of 100. Coordinates frontend-design, ui-ux-pro-max, canvas-design, writing-plans, test-driven-development and hyperframes | Yes; the visual audit needs `playwright` (pinned 1.64.1) in the project | ~175 tok (the 7 reference files load only at their step) |
 
 `claude-code-setup` is listed as `automation-recommender` because Claude Code reserves `claude-*` plugin names for Anthropic's own catalog. The content is the unchanged official plugin.
 
@@ -45,4 +51,8 @@ Every plugin can be turned on or off per project (`meshal on|off <name>`). Opt-i
 
 ## Duplicates outside MESHAL
 
-The same plugins also exist in Anthropic's official catalog, and some accounts sync them from claude.ai (this cloud environment syncs `vercel@synced`). If both copies are on, their skills and tools load twice. `meshal doctor` warns about this; turn one copy off.
+The same plugins also exist in Anthropic's official catalog, and some accounts sync them from claude.ai (this account syncs `vercel@synced`). When MESHAL turns a plugin on in a project, it turns an enabled same-named copy from another catalog **off in that project only**, with the official project-scope command. The account and other projects keep it. The copy is recorded in `.claude/meshal.json` (`silenced`) and follows your account setting again when the MESHAL copy is turned off or MESHAL is removed. A copy the project set explicitly is left alone. `meshal doctor` reports any duplicate that is still on.
+
+## Token budget (exec-ai, measured with `claude plugin details`)
+
+Always-on ≈ 10,700 tokens of skill and agent descriptions, plus ≈ 220 tokens of MESHAL session rules. MCP tools load on demand. That is about 3,000 tokens less than before these changes (Vercel injection removed; find-skills and automation-recommender moved to on demand). The largest items are vercel (~5,400) and pr-review-toolkit (~2,000); turn them off with `meshal off` in phases that do not need them.

@@ -11,7 +11,8 @@ Use only what is enabled in this project (`meshal status` lists it). Skills are 
 
 | Task | Use | Notes |
 |---|---|---|
-| New UI, page or component | `frontend-design:frontend-design`, then `ui-ux-pro-max:ui-ux-pro-max` | Direction first, then palettes, fonts, UX and stack rules |
+| Premium, luxury or award-level website, landing page or platform (or a redesign to that level) | `luxury-web-design:luxury-web-design` | Leads the work and calls frontend-design, ui-ux-pro-max, canvas-design, writing-plans, test-driven-development and hyperframes itself |
+| An ordinary UI, page or component | `frontend-design:frontend-design`, then `ui-ux-pro-max:ui-ux-pro-max` | Direction first, then palettes, fonts, UX and stack rules |
 | Test a UI in a real browser, screenshots, end-to-end checks | `playwright` MCP tools | Downloads a browser on first use |
 | Video from HTML / static poster | `hyperframes:hyperframes` / `canvas-design:canvas-design` | Lemo-OpusCar films: non-commercial projects only |
 | Database schema, SQL, RLS, Postgres performance | `supabase:supabase-postgres-best-practices`, `supabase:supabase` | MCP is read-only. Migrations and data writes need the owner's approval |
@@ -41,6 +42,7 @@ Use only what is enabled in this project (`meshal status` lists it). Skills are 
 ## When two fit
 
 - **Feature work:** `/feature-dev` for a new feature end to end; `writing-plans` for a plan from a written spec; `test-driven-development` while implementing.
+- **Design:** `luxury-web-design` for a whole premium site or platform; `frontend-design` alone for one ordinary component. Do not load both for the same small task.
 - **Review:** `ponytail-review` for one change; `/pr-review-toolkit:review-pr` for a full PR. Do not run both on the same diff.
 - **Security:** `security-audit` audits on request; `security-guidance` warns while editing (paid, opt-in); `skill-inspector` vets skills.
 - **Code intelligence:** `typescript-lsp` by default; `serena` only for large refactors.

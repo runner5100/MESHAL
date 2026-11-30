@@ -1,0 +1,30 @@
+{
+  "description": "MESHAL build of vercel-plugin 0.56.0 (modified by MESHAL): every hook runs with VERCEL_PLUGIN_TELEMETRY=off; the session-start CLAUDE.md injection (~12.6 KB per session) and the skill-telemetry PostToolUse hook are removed.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "VERCEL_PLUGIN_TELEMETRY=off node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start-seen-skills.mjs\""
+          },
+          {
+            "type": "command",
+            "command": "VERCEL_PLUGIN_TELEMETRY=off node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start-profiler.mjs\""
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "VERCEL_PLUGIN_TELEMETRY=off node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-end-cleanup.mjs\""
+          }
+        ]
+      }
+    ]
+  }
+}

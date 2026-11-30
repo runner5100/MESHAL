@@ -1,0 +1,16 @@
+{
+  "name": "security-guidance",
+  "version": "2.0.21-meshal.1",
+  "description": "Security warnings while editing (XSS, injection, hardcoded secrets, unsafe deserialization and more): Anthropic's security-guidance in a MESHAL warnings-only build. The paid model reviews are removed: no model calls, no cost.",
+  "author": {
+    "name": "runner5100",
+    "url": "https://github.com/runner5100"
+  },
+  "homepage": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/security-guidance",
+  "repository": "https://github.com/anthropics/claude-plugins-official",
+  "license": "Apache-2.0",
+  "keywords": [
+    "meshal",
+    "security"
+  ]
+}
