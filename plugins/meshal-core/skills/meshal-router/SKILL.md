@@ -29,6 +29,7 @@ Use only what is enabled in this project (`meshal status` lists it). Skills are 
 | Full pull request review | `/pr-review-toolkit:review-pr` | Agents for comments, tests, silent failures, types, simplification |
 | Performance and simplification | `ponytail-review:ponytail-review`, pr-review-toolkit's code-simplifier, `vercel:react-best-practices` | |
 | Deferred shortcuts in the code | `ponytail-debt:ponytail-debt` | |
+| Quality audit of a whole repository (bugs, load, risky untested code, what to delete) | `ponytail-audit:ponytail-audit` | Only after the owner approves; changes nothing |
 | Security review of a project | `security-audit:security-audit` | Only after the owner approves |
 | Passive security warnings while editing | `security-guidance` (opt-in) | Costs money (model reviews); only if the owner enabled it |
 | Is a skill or plugin safe? | `skill-inspector:skill-inspector` + `skillspector scan <path> --no-llm` | |
@@ -38,6 +39,7 @@ Use only what is enabled in this project (`meshal status` lists it). Skills are 
 | Which Claude Code automations fit this repo | `automation-recommender:claude-automation-recommender` | Recommends only; changes nothing |
 | Find a new skill | `find-skills:find-skills` | Adding it happens in the MESHAL repository, never here |
 | Social sites or web pages built-in reading cannot get | `agent-reach:agent-reach` | Public reading only |
+| Ponytail levels and commands, or its measured savings | `ponytail-help:ponytail-help`, `ponytail-gain:ponytail-gain` | One-shot displays |
 
 ## When two fit
 
