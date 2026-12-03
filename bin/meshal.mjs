@@ -220,7 +220,7 @@ function enable({ flags }) {
     }
     silenceDuplicates(want);
   }, () => { for (const id of added) run("claude", ["plugin", "uninstall", id, "--scope", "project"], { cwd: project() }); });
-  record(version, { lemo: !!flags["with-lemo"] });
+  record(version, { lemo: !!flags["with-lemo"], profile: flags.only ? "custom" : profile, userOff: [] });
   say(`✓ enabled ${want.length} MESHAL plugins (${version}). Restart Claude Code in this project to load them.`);
 }
 
@@ -242,6 +242,10 @@ function toggle(on, { rest, flags }) {
     }
     if (on) silenceDuplicates(rest); else restoreDuplicates(rest);
   });
+  const st1 = readJson(stateFile(), {});
+  const off = new Set(st1.userOff || []);
+  for (const n of rest) on ? off.delete(n) : off.add(n);
+  writeJson(stateFile(), { ...st1, userOff: [...off] });
   say("✓ done. Restart Claude Code in this project to apply.");
 }
 
@@ -270,11 +274,24 @@ function moveTo(target, label) {
         say(`  - ${n} does not exist in ${target}: turned off here (it comes back on when you move to a version that has it)`);
       }
     }
+    // Profiles follow the library: plugins the project's profile gained in this version are added
+    // (never ones the owner turned off by hand). "all" means every non-opt-in plugin.
+    const prof = st0.profile;
+    if (label === "update" && prof && prof !== "custom") {
+      const meta = catalog.meta || {};
+      const wanted = prof === "all" ? [...names].filter((n) => n !== CORE && !(n in (meta.optIn || {}))) : (meta.profiles?.[prof] || []);
+      const have = new Set(mine.map((p) => p.id.split("@")[0]));
+      const off = new Set(st0.userOff || []);
+      const added = [];
+      for (const n of wanted) if (!have.has(n) && !off.has(n) && names.has(n)) { claude(["plugin", "install", `${n}@${MP}`, "--scope", "project"]); added.push(n); }
+      if (added.length) { silenceDuplicates(added); say(`  + added by profile "${prof}": ${added.join(", ")}`); }
+    }
   });
   writeJson(stateFile(), { ...readJson(stateFile(), {}), heldByVersion: [...held] });
   record(target);
   const before = new Set(catalogAt(current).plugins.map((p) => p.name));
-  const fresh = [...names].filter((n) => !before.has(n) && !mine.some((p) => p.id === `${n}@${MP}`));
+  const nowHave = new Set(installedHere().map((p) => p.id.split("@")[0]));
+  const fresh = [...names].filter((n) => !before.has(n) && !nowHave.has(n));
   if (fresh.length && label === "update") say(`  new in ${target} (not enabled): ${fresh.join(", ")}  → meshal on <name>`);
   say(`✓ ${label} done. Restart Claude Code in this project to apply. Undo: meshal rollback ${current}`);
 }
