@@ -15,6 +15,8 @@
   - **Safety:** secrets and payment data are refused; memory from other projects is ignored; it is never created inside the MESHAL repository; no network or model calls.
 - **meshal-core 1.2.0:** meshal-router routes memory work and restores the ponytail-audit, ponytail-help and ponytail-gain rows that were missing in v1.1.0.
 - **CLI 1.2.0:** a rollback turns off plugins that do not exist in the target version, and an update turns them back on.
+  - Profiles follow the library: on update, a project gets the plugins its profile gained (here, persistent-project-memory for dev, design, media, security, research and exec-ai); a plugin the owner turned off with `meshal off` is never re-added.
+- **Tests:** 52/52 memory scenarios; real Claude Code sessions (continue, abrupt kill, `/compact`, second device, rejected decision, parallel sessions); lifecycle 14/14 against a mirror of GitHub (v1.1.0 → v1.2.0 update, off/on, rollback, re-update, exec-ai, memory-only, clean removal).
 
 ## v1.1.0 (2026-11-30)
 

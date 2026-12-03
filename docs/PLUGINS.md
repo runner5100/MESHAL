@@ -1,4 +1,4 @@
-# MESHAL plugins (v1.1.0)
+# MESHAL plugins (v1.2.0)
 
 Every plugin can be turned on or off per project (`meshal on|off <name>`). Opt-in plugins need `--opt-in`.
 "Always-on" is the context cost Claude Code projects for every session (`claude plugin details`). Skill bodies load only when used, and MCP tools load on demand (~0).
