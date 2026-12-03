@@ -21,6 +21,14 @@ Every plugin can be turned on or off per project (`meshal on|off <name>`). Opt-i
 | automation-recommender | Anthropic's **claude-code-setup**: recommends Claude Code automations | claude-plugins-official @ 0fbfda5 (1.0.0) | Yes | Read-only, changes nothing | ~140 tok |
 | ralph-loop | `/ralph-loop` repeats a task until done | claude-plugins-official @ 0fbfda5 (1.0.1) | Yes | **Capped by MESHAL:** 20 iterations, 200,000 output tokens, 120 minutes (owner can change in `.claude/meshal.json`) | ~90 tok |
 
+## Added with v1.2.0: persistent-project-memory (MESHAL-authored)
+
+| Plugin | What it does | Works right away? | Always-on |
+|---|---|---|---|
+| persistent-project-memory | Project memory across chats, sessions, compaction and devices: requirements, decisions (with reasons), rejected ideas, tasks and progress, bugs (cause and fix), architecture, integrations (no secrets), files, tests, changes, next step and handoff. It is stored in `.project-memory/` and synced with the project's git. | Yes. `.project-memory/` is created at the first session; commit it to share it | ~140 tokens (skill) plus a session-start block (measured ~750 tokens, capped at ~1,500); commands are hidden from the model |
+
+Measured in a real session (same question, memory on vs off): +1,486 input tokens (~4%). With memory on, the answer was correct; with memory off, the answer was "I can't answer". Design, hooks and limits: `plugins/persistent-project-memory/skills/persistent-project-memory/references/design.md`.
+
 ## Added with v1.1.0: luxury-web-design (MESHAL-authored)
 
 | Plugin | What it does | Works right away? | Always-on |

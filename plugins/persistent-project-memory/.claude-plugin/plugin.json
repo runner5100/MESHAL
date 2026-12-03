@@ -1,0 +1,16 @@
+{
+  "name": "persistent-project-memory",
+  "version": "1.0.4",
+  "description": "Durable project memory across chats, sessions, compaction and devices: an append-only per-session log in the project's .project-memory/ (synced with git), generated views (index, handoff, decisions, tasks, bugs, architecture, progress), hooks that load a bounded index and handoff at start and after compaction and record edits and tests, a memory CLI and /memory-* commands. Secrets refused; no network or model calls.",
+  "author": {
+    "name": "runner5100",
+    "url": "https://github.com/runner5100"
+  },
+  "homepage": "https://github.com/runner5100/MESHAL",
+  "repository": "https://github.com/runner5100/MESHAL",
+  "keywords": [
+    "meshal",
+    "memory",
+    "meshal-authored"
+  ]
+}

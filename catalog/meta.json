@@ -3,6 +3,7 @@
   "profiles": {
     "minimal": [],
     "dev": [
+      "persistent-project-memory",
       "writing-plans",
       "test-driven-development",
       "ponytail",
@@ -11,25 +12,30 @@
       "ponytail-help"
     ],
     "design": [
+      "persistent-project-memory",
       "luxury-web-design",
       "frontend-design",
       "ui-ux-pro-max",
       "canvas-design"
     ],
     "media": [
+      "persistent-project-memory",
       "hyperframes",
       "canvas-design"
     ],
     "security": [
+      "persistent-project-memory",
       "skill-inspector",
       "security-audit",
       "ponytail-audit"
     ],
     "research": [
+      "persistent-project-memory",
       "agent-reach",
       "find-skills"
     ],
     "exec-ai": [
+      "persistent-project-memory",
       "luxury-web-design",
       "frontend-design",
       "ui-ux-pro-max",
@@ -68,9 +74,15 @@
     "typescript-lsp": "typescript-language-server (installed by MESHAL in the background)",
     "security-guidance": "nothing; warnings only (MESHAL build: no model reviews, no cost)",
     "agent-reach": "nothing for public reading (logins are blocked)",
-    "hyperframes": "npx hyperframes (downloads on first use)"
+    "hyperframes": "npx hyperframes (downloads on first use)",
+    "persistent-project-memory": "nothing; creates .project-memory/ in the project (commit it to share across devices)"
   },
   "overlaps": [
+    [
+      "persistent-project-memory",
+      "Claude Code auto memory and CLAUDE.md",
+      "project state across sessions and devices (synced with git): persistent-project-memory; rules to enforce every session: CLAUDE.md; Claude's own local notes: auto memory. productivity:memory-management (account plugin), if enabled, overlaps: use one for project state"
+    ],
     [
       "luxury-web-design",
       "frontend-design",

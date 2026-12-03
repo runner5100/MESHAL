@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.2.0 (2026-12-03)
+
+- **persistent-project-memory** (new, MESHAL-authored), on by default in every profile except `minimal`:
+  - **Storage:** an append-only event log in the project's `.project-memory/` (one file per session, so there are no merge conflicts), with generated views: MEMORY_INDEX, HANDOFF, PROJECT, REQUIREMENTS, DECISIONS (including rejected and superseded), ARCHITECTURE, PROGRESS, TASKS, BUGS, PREFERENCES, IDEAS, CHANGELOG and ARCHIVE.
+  - **Hooks:**
+    - SessionStart (also after compaction) loads a bounded index and HANDOFF with a git reality check (cap 6,000 characters).
+    - UserPromptSubmit recalls related items (cap 1,200 characters, only on a match).
+    - PostToolUse and PostToolUseFailure journal edits and test results.
+    - Stop, PreCompact and SessionEnd flush the journal and rewrite HANDOFF.
+    - Stop reminds Claude, at most every 20 minutes, to record decisions and a fresh next step.
+    - Journals of killed sessions are recovered at the next start.
+  - **Tools:** a `memory` CLI and 8 commands (`/memory-status`, `save`, `resume`, `search`, `review`, `archive`, `doctor`, `forget`), hidden from the model to save tokens.
+  - **Safety:** secrets and payment data are refused; memory from other projects is ignored; it is never created inside the MESHAL repository; no network or model calls.
+- **meshal-core 1.2.0:** meshal-router routes memory work and restores the ponytail-audit, ponytail-help and ponytail-gain rows that were missing in v1.1.0.
+- **CLI 1.2.0:** a rollback turns off plugins that do not exist in the target version, and an update turns them back on.
+
 ## v1.1.0 (2026-11-30)
 
 13 plugins for EXEC AI and future projects, the `exec-ai` profile, and stronger safety rules. v1.0.0 is unchanged and still available.

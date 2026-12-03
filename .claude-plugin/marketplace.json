@@ -7,14 +7,14 @@
   },
   "metadata": {
     "description": "MESHAL: the central library of Claude Code skills, plugins and hooks (agents and MCP servers later) for all projects of runner5100.",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "plugins": [
     {
       "name": "meshal-core",
       "source": "./plugins/meshal-core",
       "description": "MESHAL library core: safety rules for every project (mandatory SkillSpector scanning, approval before deploys and writes to Supabase/Vercel/GitHub/Sentry, capped Ralph loops, no Agent Reach logins, deferred FreeLLMAPI), task-to-skill routing, and pinned tool installers.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "category": "core"
     },
     {
@@ -111,6 +111,13 @@
       "description": "Flagship-grade website and platform design: a studio of creative, brand, UI, UX, motion, front-end and conversion roles; three creative directions, a design system, Arabic/English RTL, performance and accessibility gates, Playwright visual audit and a score out of 100. Coordinates frontend-design, ui-ux-pro-max, canvas-design, writing-plans, test-driven-development and hyperframes.",
       "version": "1.0.0",
       "category": "design"
+    },
+    {
+      "name": "persistent-project-memory",
+      "source": "./plugins/persistent-project-memory",
+      "description": "Durable project memory across chats, sessions, compaction and devices: an append-only per-session log in the project's .project-memory/ (synced with git), generated views (index, handoff, decisions, tasks, bugs, architecture, progress), hooks that load a bounded index and handoff at start and after compaction and record edits and tests, a memory CLI and /memory-* commands. Secrets refused; no network or model calls.",
+      "version": "1.0.4",
+      "category": "memory"
     },
     {
       "name": "playwright",

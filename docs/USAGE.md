@@ -7,7 +7,7 @@ MESHAL مكتبة مركزية لمهاراتك. تفعّلها في أي مشر
 ## 0. تجهيز الأمر `meshal` (مرة في كل نافذة طرفية)
 
 ```bash
-alias meshal='npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.1.0.tar.gz'
+alias meshal='npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.2.0.tar.gz'
 ```
 
 بعدها تكتب `meshal <أمر>` داخل مجلد أي مشروع. ولتجعل الأمر دائمًا، أضف السطر نفسه إلى ملف `~/.bashrc` أو `~/.zshrc`.
@@ -15,7 +15,7 @@ alias meshal='npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.1
 يمكن أيضًا كتابة الأمر كاملًا دون تجهيز، مثل:
 
 ```bash
-npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.1.0.tar.gz enable
+npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.2.0.tar.gz enable
 ```
 
 > الصيغة الأقصر `npx -y github:runner5100/MESHAL` لا تعمل مع npm 10.9، بسبب خطأ معروف في npm، لذلك نستخدم رابط الإصدار.
@@ -107,6 +107,30 @@ meshal off vercel pr-review-toolkit
 ```json
 { "ralph": { "maxIterations": 20, "maxOutputTokens": 200000, "maxMinutes": 120 } }
 ```
+
+## 1.4 ذاكرة المشروع الدائمة (persistent-project-memory)
+
+تعمل وحدها بعد التفعيل، ولا تحتاج أي أمر منك:
+
+- **عند فتح أي محادثة:** تُحمَّل خلاصة المشروع ونقطة الاستكمال (HANDOFF)، مع فحص لحالة git الفعلية: هل أُضيفت commits بعد آخر حفظ؟ هل توجد تغييرات غير محفوظة؟
+- **أثناء العمل:** تُسجَّل الملفات المعدَّلة ونتائج الاختبارات تلقائيًا. ويسجّل Claude القرارات وأسبابها، والمهام، والأخطاء وحلولها، والأفكار المرفوضة. وإذا نسي، يذكّره النظام.
+- **قبل ضغط السياق وعند انتهاء الجلسة، وبعد كل رد:** يُحدَّث ملف HANDOFF. وإذا أُغلقت جلسة فجأة، تُستعاد أعمالها في الجلسة التالية.
+- **المزامنة بين الأجهزة:** احفظ المجلد `.project-memory/` في Git مع المشروع. النظام لا ينفّذ push دون موافقتك.
+
+الأوامر:
+
+| الأمر | الوظيفة |
+|---|---|
+| `/memory-status` | حالة الذاكرة ونسبة الإنجاز |
+| `/memory-resume` | استكمال العمل من آخر نقطة |
+| `/memory-save` | حفظ التقدم الآن |
+| `/memory-search` | البحث في الذاكرة |
+| `/memory-review` | مراجعة المحفوظ |
+| `/memory-archive` | أرشفة القديم |
+| `/memory-doctor` | فحص السلامة |
+| `/memory-forget` | إزالة معلومة |
+
+الأسرار وبيانات الدفع ترفضها الذاكرة تلقائيًا.
 
 ## 2. معرفة الحالة
 

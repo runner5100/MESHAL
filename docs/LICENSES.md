@@ -20,6 +20,7 @@ Checked on 2026-11-30 against each upstream repository's licence file. Every plu
 | security-guidance (hooks copied, warnings-only) | anthropics/claude-plugins-official @ 0fbfda5 | Apache-2.0 | hooks.json replaced by MESHAL (changes listed in UPSTREAM.md, as Apache-2.0 §4(b) requires) |
 | vercel (copied, telemetry off) | vercel/vercel-plugin @ 50af478 | Apache-2.0 | Copyright 2026 Vercel, Inc.; hooks.json replaced by MESHAL (changes listed in UPSTREAM.md) |
 | luxury-web-design | runner5100/MESHAL | none chosen yet | the owner's own skill |
+| persistent-project-memory | runner5100/MESHAL | none chosen yet | the owner's own plugin |
 | github, playwright, serena | MESHAL configuration only | n/a | no third-party files copied; Serena itself (run, not copied) is GPL-3.0-or-later; @playwright/mcp is Apache-2.0 |
 
 ## Referenced, not copied (installed from their official source at a pinned commit)

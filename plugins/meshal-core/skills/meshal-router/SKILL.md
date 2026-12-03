@@ -11,6 +11,7 @@ Use only what is enabled in this project (`meshal status` lists it). Skills are 
 
 | Task | Use | Notes |
 |---|---|---|
+| Resume work, or record a requirement, decision, rejected idea, finished task, bug or next step | `persistent-project-memory:persistent-project-memory` (CLI `memory`, commands `/memory-status`, `/memory-save`, `/memory-resume`…) | Its hooks load the index and handoff by themselves; record the *why* with the CLI. Project state lives here, enforced rules in CLAUDE.md, and nothing is copied into auto memory |
 | Premium, luxury or award-level website, landing page or platform (or a redesign to that level) | `luxury-web-design:luxury-web-design` | Leads the work and calls frontend-design, ui-ux-pro-max, canvas-design, writing-plans, test-driven-development and hyperframes itself |
 | An ordinary UI, page or component | `frontend-design:frontend-design`, then `ui-ux-pro-max:ui-ux-pro-max` | Direction first, then palettes, fonts, UX and stack rules |
 | Test a UI in a real browser, screenshots, end-to-end checks | `playwright` MCP tools | Downloads a browser on first use |
@@ -48,6 +49,7 @@ Use only what is enabled in this project (`meshal status` lists it). Skills are 
 - **Review:** `ponytail-review` for one change; `/pr-review-toolkit:review-pr` for a full PR. Do not run both on the same diff.
 - **Security:** `security-audit` audits on request; `security-guidance` warns while editing (paid, opt-in); `skill-inspector` vets skills.
 - **Code intelligence:** `typescript-lsp` by default; `serena` only for large refactors.
+- **Memory:** `persistent-project-memory` for project state shared through git. CLAUDE.md is for rules to enforce, and Claude Code's auto memory is for its own local notes. If the account's `productivity:memory-management` is also on, keep project state in one of them only.
 - **Docs:** `context7` for libraries; `agent-reach` for social or general web content.
 
 If nothing fits, work without a skill; do not install anything to fill the gap.

@@ -254,14 +254,24 @@ function moveTo(target, label) {
   const catalog = catalogAt(target);
   const names = new Set(catalog.plugins.map((p) => p.name));
   say(`${label}: ${current} → ${target}`);
+  // Plugins that do not exist in the target version are turned off (not removed) and remembered,
+  // so moving forward again turns them back on: a rollback really behaves like the older version.
+  const st0 = readJson(stateFile(), {});
+  const held = new Set(st0.heldByVersion || []);
   guarded(() => {
     pointTo(target);
     for (const p of mine) {
       const n = p.id.split("@")[0];
-      if (names.has(n)) claude(["plugin", "update", p.id, "--scope", "project"]);
-      else say(`  ! ${n} is not in ${target}; it stays at ${p.version}`);
+      if (names.has(n)) {
+        claude(["plugin", "update", p.id, "--scope", "project"]);
+        if (held.has(n)) { claude(["plugin", "enable", p.id, "--scope", "project"]); held.delete(n); say(`  + ${n} is back on (it exists again in ${target})`); }
+      } else if (p.enabled) {
+        claude(["plugin", "disable", p.id, "--scope", "project"]); held.add(n);
+        say(`  - ${n} does not exist in ${target}: turned off here (it comes back on when you move to a version that has it)`);
+      }
     }
   });
+  writeJson(stateFile(), { ...readJson(stateFile(), {}), heldByVersion: [...held] });
   record(target);
   const before = new Set(catalogAt(current).plugins.map((p) => p.name));
   const fresh = [...names].filter((n) => !before.has(n) && !mine.some((p) => p.id === `${n}@${MP}`));
