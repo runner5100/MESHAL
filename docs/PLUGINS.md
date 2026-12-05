@@ -1,6 +1,6 @@
-# MESHAL plugins (v1.2.0)
+# MESHAL plugins (v1.3.0)
 
-Every plugin can be turned on or off per project (`meshal on|off <name>`). Opt-in plugins need `--opt-in`.
+Every plugin can be turned on or off per project (`meshal on|off <name> [--target claude|codex|both]`). Opt-in plugins need `--opt-in`. Which plugins work in Codex, and how: `docs/CODEX.md`.
 "Always-on" is the context cost Claude Code projects for every session (`claude plugin details`). Skill bodies load only when used, and MCP tools load on demand (~0).
 
 ## The 13 plugins added in v1.1.0
@@ -20,6 +20,14 @@ Every plugin can be turned on or off per project (`meshal on|off <name>`). Opt-i
 | typescript-lsp | TS/JS language server | claude-plugins-official @ 0fbfda5 (1.0.0) | Yes; MESHAL installs typescript-language-server 6.1.0 + TypeScript 6.0.3 | None | ~0 |
 | automation-recommender | Anthropic's **claude-code-setup**: recommends Claude Code automations | claude-plugins-official @ 0fbfda5 (1.0.0) | Yes | Read-only, changes nothing | ~140 tok |
 | ralph-loop | `/ralph-loop` repeats a task until done | claude-plugins-official @ 0fbfda5 (1.0.1) | Yes | **Capped by MESHAL:** 20 iterations, 200,000 output tokens, 120 minutes (owner can change in `.claude/meshal.json`) | ~90 tok |
+
+## Added with v1.3.0: meshal-team (MESHAL-authored)
+
+| Plugin | What it does | Works right away? | Approval / cost | Always-on |
+|---|---|---|---|---|
+| meshal-team | Claude Code and Codex as one team. It plans a goal into tasks (dependencies, file claims, critical path) and runs independent tasks in parallel in git worktrees. It picks the agent for each task from measured results, and the other agent reviews the work. Work is accepted only through an evidence-based quality gate (target 95/100, blockers, `done` vs `done-untested`), with bounded fix attempts and recovery on usage limits. Results are merged into a local integration branch and recorded in the shared memory. Commands: `meshal start`, `pause`, `resume`, `stop`, `progress`, `quality`, `usage`. Details: `docs/TEAM.md` | Needs git and the Claude Code and/or Codex CLI signed in with the owner's plan | Uses the owner's plans; **never** a paid API without `--approve-api` (the guard asks the owner). Never pushes, merges into the owner's branches or deploys. Usage figures come only from the CLIs' own reports | skill description only: 370 characters (the body loads when used); commands are listed only by name |
+
+Real run (Claude Code only, this container, 2026-12-05): goal "discount codes for a cart" on a small Node project. The planner produced 2 tasks with 9 recorded assumptions and 0 questions. The worker found a broken test script outside its files, so the team added a prerequisite task, then resumed. Result: 3/3 tasks done and verified, gate 100/100 each, 1 attempt each, 137 s wall time, 17 tests passing, the owner's `main` untouched. Usage: 5 jobs, 108,530 input + 986,123 cached input + 13,600 output tokens; Claude Code's list-price estimate was $1.34 (not billed on a subscription).
 
 ## Added with v1.2.0: persistent-project-memory (MESHAL-authored)
 

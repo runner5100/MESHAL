@@ -88,7 +88,7 @@ test("a bug caught by the tests is fixed in a second attempt and recorded", () =
   const ev = events(p.dir);
   assert.ok(ev.some((e) => e.type === "bug" && e.status === "fixed"));
   const outcome = fs.readdirSync(path.join(p.dir, ".project-memory", "team", "runs")).flatMap((f) => fs.readFileSync(path.join(p.dir, ".project-memory", "team", "runs", f), "utf8").trim().split("\n").map((l) => JSON.parse(l))).find((x) => x.type === "outcome");
-  assert.equal(outcome.firstTryPass, false); assert.equal(outcome.attempts, 2);
+  assert.ok(outcome, r.out); assert.equal(outcome.firstTryPass, false); assert.equal(outcome.attempts, 2);
 });
 
 test("a review finding blocks acceptance until fixed (cross-model review rounds)", () => {
@@ -140,4 +140,17 @@ test("switching an agent to a paid API needs the owner (ask in Claude, deny for 
   // without approval, an api plan makes the agent unavailable
   p.team(["agent", "codex", "--plan", "api"]);
   assert.match(p.team(["status"]).out, /codex\s+paid API not approved/);
+});
+
+test("a worker blocked by a change outside its files gets a prerequisite task and then finishes", () => {
+  const p = teamProject("unblock");
+  p.team(["add", "Module B", "--files", "src/b.js"]);
+  const r = p.team(["start", "--only", "claude"], "needs-task");
+  assert.equal(r.code, 0, r.out + r.err);
+  const ts = p.tasks();
+  const pre = ts.find((t) => t.title === "Add src/config.js"), b = ts.find((t) => t.title === "Module B");
+  assert.equal(pre.status, "done"); assert.equal(b.status, "done");
+  assert.ok(b.deps.includes(pre.id));
+  const integ = p.git("branch", "--list", "meshal/integration-*").stdout.trim().replace(/^[*+ ]+/, "");
+  assert.match(p.git("ls-tree", "-r", "--name-only", integ).stdout, /src\/b\.js[\s\S]*src\/config\.js|src\/config\.js[\s\S]*src\/b\.js/);
 });

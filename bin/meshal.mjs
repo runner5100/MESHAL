@@ -217,8 +217,11 @@ function enable({ flags }) {
   checkOptIn(want, optIn, flags);
   want = [CORE, ...want.filter((n) => n !== CORE)];
   say(`MESHAL ${version} → ${project()}`);
+  if (tg.claude) enableClaude(version, want, flags, profile);
+  // Codex second: if Claude Code's step failed it was rolled back and nothing reached Codex either.
   if (tg.codex) enableCodex(version, want, catalog.meta, flags);
-  if (!tg.claude) return;
+}
+function enableClaude(version, want, flags, profile) {
   const added = [];
   const already = new Set(installedHere().map((p) => p.id));
   guarded(() => {
@@ -245,7 +248,7 @@ function enableCodex(version, want, meta, flags) {
   const plugins = want.filter((n) => CX.codexSupported(n, meta));
   if (skip.length) say(`  Codex: not added (Claude-only content, see docs/CODEX.md): ${skip.join(", ")}`);
   if (flags["with-lemo"]) say("  Codex: Lemo-OpusCar is added for Claude Code only");
-  const r = CX.apply(project(), { source: SOURCE, version, plugins, say });
+  const r = CX.apply(project(), { source: SOURCE, version, plugins, say, profile: flags.only ? "custom" : (flags.profile || "all") });
   say(`✓ Codex: ${plugins.length} MESHAL plugins configured in .codex/config.toml (${version})${r.installed ? " and installed" : ""}. Restart Codex in this project to load them.`);
 }
 function codexToggle(on, names) {
@@ -264,9 +267,15 @@ function codexMove(version, label) {
   if (st.version === version) { say(`Codex: already on ${version}`); return; }
   const cat = catalogAt(version);
   const names = new Set(cat.plugins.map((p) => p.name));
-  const present = st.plugins.filter((n) => names.has(n) && CX.codexSupported(n, cat.meta || {}));
-  const gone = st.plugins.filter((n) => !present.includes(n));
-  CX.apply(project(), { source: SOURCE, version, plugins: present, remember: st.plugins, off: st.off || [], say });
+  // Profiles follow the library on update, as for Claude Code (never re-adding what the owner turned off).
+  const meta = cat.meta || {}, prof = st.profile;
+  const wanted = label === "update" && prof && prof !== "custom" ? (prof === "all" ? [...names].filter((n) => !(n in (meta.optIn || {}))) : (meta.profiles?.[prof] || [])) : [];
+  const gained = wanted.filter((n) => !st.plugins.includes(n) && !(st.off || []).includes(n) && CX.codexSupported(n, meta));
+  const all = [...st.plugins, ...gained];
+  const present = all.filter((n) => names.has(n) && CX.codexSupported(n, meta));
+  const gone = all.filter((n) => !present.includes(n));
+  CX.apply(project(), { source: SOURCE, version, plugins: present, remember: all, off: st.off || [], say });
+  if (gained.length) say(`  + Codex: added by profile "${prof}": ${gained.join(", ")}`);
   if (gone.length) say(`  Codex: not in ${version} (kept in your list, back when a version has them): ${gone.join(", ")}`);
   say(`✓ Codex ${label}: ${st.version} → ${version}. Restart Codex in this project. Undo: meshal rollback ${st.version} --target codex`);
 }
@@ -350,8 +359,8 @@ function moveTo(target, label) {
 function update({ flags }) {
   const tg = targets(flags), all = tags(), to = flags.to || all.at(-1);
   if (!all.includes(to)) fail(`unknown version ${to}`);
-  if (tg.codex) codexMove(to, "update");
   if (tg.claude) moveTo(to, "update");
+  if (tg.codex) codexMove(to, "update");
 }
 function rollback({ rest, flags }) {
   const tg = targets(flags);
@@ -362,8 +371,8 @@ function rollback({ rest, flags }) {
     if (!target) fail("no earlier version recorded; give one: meshal rollback v1.0.0 (see: meshal versions)");
   }
   if (!tags().includes(target)) fail(`unknown version ${target}`);
-  if (tg.codex) codexMove(target, "rollback");
   if (tg.claude) moveTo(target, "rollback");
+  if (tg.codex) codexMove(target, "rollback");
 }
 
 function disable({ flags }) {

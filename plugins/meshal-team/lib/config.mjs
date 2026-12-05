@@ -44,7 +44,8 @@ export const DEFAULTS = {
     // plan: what the owner pays for. "api" is never used unless apiApproved is true (owner's explicit approval).
     claude: { enabled: true, plan: "subscription", apiApproved: false, maxTurns: 40, allowedTools: [
       "Read", "Edit", "Write", "MultiEdit", "Glob", "Grep",
-      "Bash(npm run *)", "Bash(npm test*)", "Bash(npm ci*)", "Bash(npm install*)", "Bash(npx tsc*)", "Bash(npx eslint*)", "Bash(npx vitest*)", "Bash(npx jest*)", "Bash(npx playwright*)",
+      // package runners use --no-install: the project's own installed version, never a fresh registry download
+      "Bash(npm run *)", "Bash(npm test*)", "Bash(npm ci*)", "Bash(npm install*)", "Bash(npx --no-install *)",
       "Bash(pnpm *)", "Bash(yarn *)", "Bash(node *)", "Bash(python* -m pytest*)", "Bash(pytest*)", "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(ls*)",
     ] },
     codex: { enabled: true, plan: "subscription", apiApproved: false, network: false },

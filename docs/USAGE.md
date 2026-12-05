@@ -1,21 +1,27 @@
 # دليل استخدام MESHAL
 
-MESHAL مكتبة مركزية لمهاراتك. تفعّلها في أي مشروع بأمر واحد، فتحصل على المهارات وقواعد الأمان، ويختار Claude المهارة المناسبة حسب المهمة.
+MESHAL مكتبة مركزية لمهاراتك. تفعّلها في أي مشروع بأمر واحد لـ Claude Code أو OpenAI Codex أو كليهما، فتحصل على المهارات وقواعد الأمان والذاكرة المشتركة، ويختار النموذج المهارة المناسبة حسب المهمة. ويمكن تشغيل النموذجين كفريق واحد (القسم 1.5).
 
-> **المتطلبات:** Claude Code وNode.js وgit، مع اتصال بـ GitHub.
+> **المتطلبات:** Claude Code و/أو Codex، وNode.js وgit، مع اتصال بـ GitHub.
 
 ## 0. تجهيز الأمر `meshal` (مرة في كل نافذة طرفية)
 
 ```bash
-alias meshal='npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.2.0.tar.gz'
+alias meshal='npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.3.0.tar.gz'
 ```
 
 بعدها تكتب `meshal <أمر>` داخل مجلد أي مشروع. ولتجعل الأمر دائمًا، أضف السطر نفسه إلى ملف `~/.bashrc` أو `~/.zshrc`.
 
+**في Windows (PowerShell):** أضف هذا السطر إلى ملف `$PROFILE`:
+
+```powershell
+function meshal { npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.3.0.tar.gz @args }
+```
+
 يمكن أيضًا كتابة الأمر كاملًا دون تجهيز، مثل:
 
 ```bash
-npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.2.0.tar.gz enable
+npx -y https://github.com/runner5100/MESHAL/archive/refs/tags/v1.3.0.tar.gz enable
 ```
 
 > الصيغة الأقصر `npx -y github:runner5100/MESHAL` لا تعمل مع npm 10.9، بسبب خطأ معروف في npm، لذلك نستخدم رابط الإصدار.
@@ -49,6 +55,7 @@ meshal enable --profile dev
 | `media` | فيديو ورسوم |
 | `security` | فحص أمني |
 | `research` | قراءة الإنترنت والبحث عن مهارات |
+| `team` | تشغيل Claude وCodex كفريق: meshal-team والذاكرة والتخطيط والاختبارات والمراجعة وplaywright |
 | `minimal` | القواعد فقط |
 | `all` | كل المهارات (الافتراضي) |
 
@@ -131,6 +138,34 @@ meshal off vercel pr-review-toolkit
 | `/memory-forget` | إزالة معلومة |
 
 الأسرار وبيانات الدفع ترفضها الذاكرة تلقائيًا.
+
+## 1.5 Codex، وتشغيل النموذجين كفريق واحد
+
+**تفعيل MESHAL في Codex** (المهارات والقواعد والذاكرة نفسها، بلا نسخ مكررة):
+
+```bash
+meshal enable --target codex      # Codex فقط
+meshal enable --target both       # Claude Code وCodex معًا
+```
+
+- يكتب كتلة واحدة في `.codex/config.toml` ويثبّت الإضافات بأمر Codex الرسمي، ولا يمسّ باقي إعداداتك.
+- قبل ذلك افتح Codex مرة في مجلد المشروع، واقبل "trust this project"، ثم افتح `/hooks` ووافق على hooks الخاصة بـ MESHAL حتى تعمل الحماية والذاكرة.
+- الأوامر `on` و`off` و`update` و`rollback` و`disable` تعمل على النموذج أو النموذجين المفعّلين في المشروع، أو على ما تحدده بـ `--target`.
+- خمس إضافات خاصة بـ Claude Code ولا تُفعَّل في Codex. التفاصيل ومصفوفة التوافق في `docs/CODEX.md`.
+
+**داخل VS Code:** ثبّت إضافة Claude Code الرسمية وإضافة Codex الرسمية (ChatGPT/Codex). كلتاهما تقرأ المهارات والذاكرة نفسها، لكن وجودهما في المحرر نفسه **لا يعني أنهما تتواصلان**. التنسيق الحقيقي بينهما يتولاه أمر الفريق:
+
+```bash
+meshal start "أكمل تطوير المشروع، وراجع الوظائف الحالية، وأصلح الأخطاء، ونفّذ المزايا المتبقية بأعلى جودة ممكنة" --detach
+meshal status          # المتابعة
+meshal progress        # ما أُنجز فعلًا وما بقي
+meshal usage week      # الاستهلاك
+meshal stop            # إيقاف فوري لكل شيء
+```
+
+- يعمل الفريق على فرع محلي `meshal/integration-…`، وتراجعه أنت وتدمجه بنفسك. لا push ولا نشر.
+- يسألك فقط عن القرارات التجارية أو التكلفة الإضافية أو العمليات الحساسة.
+- التفاصيل في `docs/TEAM.md`: الأوضاع، وبوابة الجودة، والاستهلاك، والتشغيل السحابي.
 
 ## 2. معرفة الحالة
 

@@ -34,7 +34,7 @@ export function availability(cfg, probe, runtime, now = Date.now()) {
   for (const a of ["claude", "codex"]) {
     const c = cfg.agents[a] || {}, p = probe[a] || {};
     const cooldown = runtime.cooldown?.[a] && Date.parse(runtime.cooldown[a]) > now ? runtime.cooldown[a] : null;
-    const why = !c.enabled ? "disabled in team.json" : c.plan === "none" ? "plan: none" : (c.plan === "api" && !c.apiApproved) ? "paid API not approved by the owner"
+    const why = !c.enabled ? (c.onlyOff ? "not selected for this run (--only)" : "disabled in team.json") : c.plan === "none" ? "plan: none" : (c.plan === "api" && !c.apiApproved) ? "paid API not approved by the owner"
       : !p.installed ? "CLI not installed" : p.signedIn === "no" ? "not signed in" : (p.signedIn === "api-key" && !c.apiApproved) ? "signed in with an API key (paid) without the owner's approval"
       : cooldown ? `usage limit: cooling down until ${cooldown}` : null;
     out[a] = { ok: !why, why };

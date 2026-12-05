@@ -49,7 +49,7 @@ export function block({ source, version, plugins, off = [] }) {
 }
 
 // Write the block (always last in the file, so no owner key can fall into a MESHAL table) and let Codex install.
-export function apply(project, { source, version, plugins, off = [], remember = plugins, say = console.log, install = true }) {
+export function apply(project, { source, version, plugins, off = [], remember = plugins, profile, say = console.log, install = true }) {
   const f = file(project);
   const text = fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "";
   const { outside } = split(text);
@@ -58,7 +58,7 @@ export function apply(project, { source, version, plugins, off = [], remember = 
   const backup = text;
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, `${outside.replace(/\s*$/, "")}${outside.trim() ? "\n\n" : ""}${block({ source, version, plugins, off })}\n`);
-  writeState(project, { version, plugins: remember, off, source, updated: new Date().toISOString(), history: [...(readState(project)?.history || []), { version, at: new Date().toISOString() }].slice(-20) });
+  writeState(project, { version, plugins: remember, off, source, profile: profile ?? readState(project)?.profile ?? null, updated: new Date().toISOString(), history: [...(readState(project)?.history || []), { version, at: new Date().toISOString() }].slice(-20) });
   if (!install) return { ok: true, installed: false };
   if (!codexInstalled()) { say("  Codex CLI not found: the configuration is written; Codex installs the plugins the next time it refreshes marketplaces (or run: codex plugin marketplace upgrade meshal)"); return { ok: true, installed: false }; }
   const r = spawnSync("codex", ["plugin", "marketplace", "upgrade", "meshal"], { cwd: project, encoding: "utf8", timeout: 300000 });

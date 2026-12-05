@@ -1,5 +1,55 @@
 # Changelog
 
+## v1.3.0 (unreleased, branch v1.3.0-dev)
+
+Claude Code and OpenAI Codex as one development team. All 32 earlier plugins are kept; one new plugin (33).
+
+- **Codex support with one source of truth:**
+  - Codex reads the same marketplace, plugin manifests, skills (`.agents/skills`) and memory. Nothing is duplicated.
+  - `AGENTS.md` now holds the shared instructions (rules unchanged, word for word); `CLAUDE.md` imports it with `@AGENTS.md`.
+  - `meshal enable|on|off|update|rollback|disable --target claude|codex|both`. For Codex it writes one managed block in `.codex/config.toml` (marketplace pinned to a tag, per-plugin `enabled`) and runs the official `codex plugin marketplace upgrade meshal`. It is project-scoped and leaves the rest of the file untouched.
+  - Compatibility matrix in `docs/CODEX.md`: 15 fully compatible, 4 partial, 3 with a compatibility layer, 6 needing external permissions, 5 Claude-only (not enabled for Codex; `targets` in catalog/meta.json).
+  - GitHub MCP for Codex reads `GITHUB_PERSONAL_ACCESS_TOKEN` through Codex's own `bearer_token_env_var`, read-only endpoint. No token is ever copied.
+- **meshal-team 1.0.0** (new, MESHAL-authored; profiles `team`, `dev`, `exec-ai`):
+  - **Planning and scheduling:**
+    - One model call plans; plain code does the rest.
+    - Dependencies, cycles refused, critical path, and file claims (no two tasks on the same files).
+    - Parallel tasks in git worktrees.
+  - **Routing:** a measured router (same neutral prior for both models; learns from real gate results per task kind, speed and tokens; respects plans, approvals and usage-limit cooldowns).
+  - **Collaboration modes:** Single, Parallel, Cross Model Review, Maximum Quality, Technical Council, Recovery. Default: Quality First Adaptive.
+  - **Quality gate:**
+    - Evidence only: project tests, lint, types and build; code secret scan; completion scan; independent review.
+    - Weights 20/20/20/15/10/10/5, target 95, scores only for measured categories.
+    - Blockers: critical security, failing mandatory test or build, unmet core requirement, any open critical or high finding.
+    - States: `done` vs `done-untested`.
+  - **Repair and recovery:**
+    - Bounded fix attempts, agent switch on no progress, and integration tests after every merge (merge undone on failure).
+    - When one model hits its usage limit, the other continues the same worktree.
+  - **Integration and controls:**
+    - Work lands on a local `meshal/integration-*` branch only.
+    - `pause`, `stop` (denies every tool call in every worktree for both models) and `resume`.
+  - **Usage and progress:**
+    - Usage ledger by day, week and month, keeping tokens, Claude's list-price estimate and "not reported" apart.
+    - Progress by real status: done and verified, done not verified, in progress, blocked, needs the owner, not implemented.
+  - **Commands:** `meshal start|pause|resume|stop|quality|usage|progress|tasks|task|mode|agent|team`, plus `/team-start`, `/team-status` and `/team-stop` in Claude Code.
+- **meshal-core 1.3.0:**
+  - In Codex and for unattended workers, "ask" becomes "deny", because Codex fails open on ask.
+  - Guards `apply_patch` edits.
+  - Emergency stop file shared by all worktrees.
+  - Workers cannot commit, push, merge, rewrite history or control the team.
+  - Switching a model to a paid API needs the owner.
+  - meshal-router covers both platforms and meshal-team.
+- **persistent-project-memory 1.1.0:**
+  - Every event records the model, session and task.
+  - Handles Codex `apply_patch` and its Bash results.
+  - Handoff names who wrote it.
+  - Progress counts only verified work, with `done-untested`, `review` and `needs-owner` states.
+  - Team workers are recorded by the coordinator.
+- **Library:**
+  - The doctor treats claude.ai's new "bin/ folder" publishing warning as a note, since MESHAL is not published there.
+  - `.codex/hooks.json` guards this repository in Codex too.
+- **Tests:** `node --test tests/` covers memory, guard, team logic (stand-in CLIs), unit rules, and a real Codex CLI enable/toggle/rollback/update/disable lifecycle.
+
 ## v1.2.0 (2026-12-03)
 
 - **persistent-project-memory** (new, MESHAL-authored), on by default in every profile except `minimal`:

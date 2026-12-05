@@ -48,6 +48,10 @@ export async function main(agent) {
     text = `${agent} proposes: keep it simple.`;
   } else {
     const files = ((prompt.match(/Files this task owns \([^)]*\): (.+)/) || [])[1] || "").split(", ").filter(Boolean);
+    if (scenario === "needs-task" && files.includes("src/b.js") && !fs.existsSync(path.join(cwd, "src", "config.js"))) {
+      text = JSON.stringify({ summary: "", blocked: "src/b.js needs src/config.js, which is outside my files", needsTask: { title: "Add src/config.js", files: ["src/config.js"], why: "config exists" }, needsOwner: null });
+      return emit(agent, text, outFile);
+    }
     const broken = scenario === "bug-first" && !/Fix these verified problems/.test(prompt);
     for (const f of files) {
       fs.mkdirSync(path.dirname(path.join(cwd, f)), { recursive: true });
@@ -55,6 +59,9 @@ export async function main(agent) {
     }
     text = `Done.\n${JSON.stringify({ summary: `wrote ${files.join(", ")}`, tests: [{ command: "npm test", result: broken ? "fail" : "pass" }], decisions: task && !broken ? [{ title: `Implement ${task} as a CommonJS module`, why: "matches the project" }] : [], blocked: null, needsOwner: null })}`;
   }
+  emit(agent, text, outFile);
+}
+function emit(agent, text, outFile) {
   if (agent === "claude") {
     console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: text, usage: { input_tokens: 1000, cache_read_input_tokens: 200, output_tokens: 300 }, total_cost_usd: 0.012, modelUsage: { "fake-claude-model": {} } }));
   } else {
