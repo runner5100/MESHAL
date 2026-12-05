@@ -208,6 +208,16 @@ async function exec(C, agent, job, role, task) {
   }
   return res;
 }
+// The same piece of work asked for twice: overlapping files, or titles sharing most of their words.
+const words = (s) => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
+export function sameWork(tasks, want) {
+  const wf = new Set(want.files || []), ww = words(want.title);
+  return tasks.find((t) => {
+    if ((t.files || []).some((f) => wf.has(f))) return true;
+    const tw = words(t.title), both = [...ww].filter((w) => tw.has(w)).length;
+    return both / (new Set([...ww, ...tw]).size || 1) >= 0.5;
+  }) || null;
+}
 const otherAgent = (C, a) => A.AGENTS.find((x) => x !== a && C.avail[x]?.ok) || null;
 const tokens = (res) => (res.usage?.input || 0) + (res.usage?.output || 0);
 
@@ -282,9 +292,11 @@ async function runTask(C, task, pick) {
       const nt = lastReport.needsTask, cur = B.tasks(root).find((t) => t.id === task.id) || task;
       if (nt?.title && (cur.unblocks || 0) < 2) { // self-unblocking: the missing change becomes its own task, then this one runs again
         commitAll(wt, `${task.id}: work in progress (waiting for a prerequisite)`);
-        const pre = B.addTask(root, sid, { title: String(nt.title).slice(0, 200), files: nt.files, kind: "infra", risk: task.risk, weight: 1, accept: nt.why ? [String(nt.why).slice(0, 300)] : [], core: true });
-        B.update(root, sid, task.id, { status: "todo", deps: [...(cur.deps || []), pre.id], unblocks: (cur.unblocks || 0) + 1, note: `waiting for ${pre.id}: ${String(lastReport.blocked).slice(0, 300)}` });
-        C.log(`  ↪ ${task.id} needs "${pre.title}" first: added ${pre.id}, then it resumes`);
+        // Parallel tasks often hit the same obstacle: reuse a matching prerequisite instead of adding a duplicate.
+        const same = sameWork(B.tasks(root).filter((t) => t.prereq && t.status !== "blocked"), nt);
+        const pre = same || B.addTask(root, sid, { title: String(nt.title).slice(0, 200), files: nt.files, kind: "infra", risk: task.risk, weight: 1, accept: nt.why ? [String(nt.why).slice(0, 300)] : [], core: true, prereq: true });
+        B.update(root, sid, task.id, { status: "todo", deps: [...new Set([...(cur.deps || []), pre.id])], unblocks: (cur.unblocks || 0) + 1, note: `waiting for ${pre.id}: ${String(lastReport.blocked).slice(0, 300)}` });
+        C.log(`  ↪ ${task.id} needs "${pre.title}" first: ${same ? `reusing ${pre.id} (${pre.status})` : `added ${pre.id}`}, then it resumes`);
         return;
       }
       B.update(root, sid, task.id, { status: "blocked", blocked: String(lastReport.blocked).slice(0, 500) }); C.log(`■ ${task.id} blocked: ${lastReport.blocked}`); return;

@@ -8,6 +8,7 @@ import * as B from "../plugins/meshal-team/lib/board.mjs";
 import * as R from "../plugins/meshal-team/lib/router.mjs";
 import * as G from "../plugins/meshal-team/lib/gate.mjs";
 import { scan } from "../plugins/meshal-team/lib/scan.mjs";
+import { sameWork } from "../plugins/meshal-team/lib/run.mjs";
 import { DEFAULTS, MODES } from "../plugins/meshal-team/lib/config.mjs";
 
 const cfg = (mode = "adaptive", agents = {}) => ({ ...DEFAULTS, mode, limits: MODES[mode], agents: { claude: { ...DEFAULTS.agents.claude, ...agents.claude }, codex: { ...DEFAULTS.agents.codex, ...agents.codex } } });
@@ -92,4 +93,11 @@ test("completion scan finds unfinished work, skips tests and dependencies", () =
   fs.writeFileSync(path.join(p.dir, "tests", "a.test.ts"), `const mockData = 1; // TODO\n`);
   const kinds = scan(p.dir).map((f) => f.kind).sort();
   assert.deepEqual(kinds, ["dead-link", "mock-data", "not-implemented", "placeholder-text"]);
+});
+
+test("prerequisites: two parallel tasks asking for the same fix share one task (real run, 2026-12-05)", () => {
+  const open = [{ id: "p1", title: "Fix npm test script so node --test finds test files on Node 22", files: ["package.json"] }];
+  assert.equal(sameWork(open, { title: "Fix npm test script so node --test finds the test files" })?.id, "p1");
+  assert.equal(sameWork(open, { title: "Update test runner config", files: ["package.json"] })?.id, "p1");
+  assert.equal(sameWork(open, { title: "Add regional tax table", files: ["src/tax.js"] }), null);
 });

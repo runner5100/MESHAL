@@ -27,7 +27,7 @@ export function addTask(root, sid, t) {
   const ev = M.append(root, sid, {
     type: "task", id: M.newId("task"), title: String(t.title).trim(), status: t.status || "todo",
     weight: Number(t.weight) || 1, kind: KINDS.includes(t.kind) ? t.kind : "feature", risk: ["low", "normal", "high", "critical"].includes(t.risk) ? t.risk : "normal",
-    files: list(t.files), deps: list(t.deps), accept: list(t.accept), core: t.core !== false, owner: t.owner || null,
+    files: list(t.files), deps: list(t.deps), accept: list(t.accept), core: t.core !== false, owner: t.owner || null, ...(t.prereq ? { prereq: true } : {}),
   });
   return ev;
 }
