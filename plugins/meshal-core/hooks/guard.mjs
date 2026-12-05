@@ -4,8 +4,12 @@
 //   block (exit 2)  - never allowed here (unscanned installs, Agent Reach logins, FreeLLMAPI, Serena's shell)
 //   ask (JSON)      - needs the owner's approval each time (deploys, production data, writes to linked services)
 //   allow (exit 0)  - everything else
+// Works in Claude Code and in Codex (same hook contract). Codex has no "ask": it runs the tool when a hook
+// returns ask (fails open), so in Codex, and for unattended MESHAL workers (MESHAL_WORKER=1), ask becomes deny.
+// Emergency stop: while <git common dir>/meshal-stop exists (meshal stop), every command, edit and service call is denied.
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 
 let raw = "";
 process.stdin.on("data", (c) => (raw += c));
@@ -23,12 +27,29 @@ process.stdin.on("end", () => {
     process.stderr.write(`Blocked by MESHAL (meshal-core guard): ${why}\n`);
     process.exit(2);
   };
+  const codex = typeof input?.turn_id === "string" || !!process.env.PLUGIN_ROOT;
+  const worker = process.env.MESHAL_WORKER === "1";
   const ask = (why) => {
+    if (codex || worker) {
+      const where = worker ? "Unattended MESHAL workers cannot ask the owner" : "Codex hooks cannot ask the owner (an ask would let it run)";
+      process.stdout.write(JSON.stringify({
+        hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `MESHAL: ${why} ${where}, so it is denied. Report it to the owner; they run it or approve it in Claude Code.` },
+      }));
+      process.exit(0);
+    }
     process.stdout.write(JSON.stringify({
       hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: `MESHAL: ${why} Needs the owner's approval.` },
     }));
     process.exit(0);
   };
+
+  // ---------- emergency stop (meshal stop): shared by every worktree through the git common dir ----------
+  const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8" });
+  const stopFile = common.status === 0 ? path.join(common.stdout.trim(), "meshal-stop") : null;
+  if (stopFile && fs.existsSync(stopFile)) {
+    let why = ""; try { why = fs.readFileSync(stopFile, "utf8").trim().slice(0, 200); } catch {}
+    block(`the owner stopped all work in this project (meshal stop${why ? `: ${why}` : ""}). Do nothing else; resume with: meshal resume.`);
+  }
 
   // ---------- MCP tools of linked services ----------
   if (tool.startsWith("mcp__")) {
@@ -44,6 +65,11 @@ process.stdin.on("end", () => {
     process.exit(0);
   }
   if (tool !== "Bash") process.exit(0);
+
+  // ---------- unattended workers: git history and publishing belong to the coordinator and the owner ----------
+  if (worker && /\bgit\s+(push|merge|rebase|reset\s+--hard|clean\s+-\w*f|branch\s+-D|tag|commit|checkout\s+(main|master)\b|switch\s+(main|master)\b|worktree|filter-branch|update-ref)\b/.test(cmd)) {
+    block("MESHAL workers do not commit, push, merge or rewrite git history: the coordinator commits your work after review and the quality gate.");
+  }
 
   // ---------- Bash ----------
   // Is this the central MESHAL library itself? (its marketplace manifest is named "meshal")

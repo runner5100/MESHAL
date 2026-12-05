@@ -13,7 +13,8 @@ for (let i = 0; i < argv.length; i++) {
 }
 const [cmd, ...args] = rest;
 const root = M.findRoot(flags.cwd || process.cwd());
-const sid = process.env.CLAUDE_CODE_SESSION_ID || flags.session || "manual";
+const sid = flags.session || M.sessionId();
+Object.assign(M.ctx, M.detectAgent());
 process.stdout.on("error", (e) => { if (e.code === "EPIPE") process.exit(0); throw e; }); // e.g. `memory search x | head -1`
 const out = (s) => process.stdout.write(s.endsWith("\n") ? s : s + "\n");
 const die = (s, code = 1) => { process.stderr.write(`✗ ${s}\n`); process.exit(code); };

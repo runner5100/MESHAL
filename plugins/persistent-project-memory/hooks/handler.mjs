@@ -22,7 +22,8 @@ const emit = (obj) => { if (obj) process.stdout.write(JSON.stringify(obj)); };
 function main(input) {
   const ev = input.hook_event_name;
   const root = M.findRoot(input.cwd || process.cwd());
-  const sid = input.session_id || "unknown";
+  const sid = M.sessionId(input);
+  Object.assign(M.ctx, M.detectAgent(input));
 
   if (M.isLibrary(root)) return; // the MESHAL library itself never gets project memory
 
@@ -69,12 +70,22 @@ function main(input) {
       M.journal(root, sid, { kind: "edit", file: rel });
       return;
     }
+    // Codex edits files through apply_patch: the patch text names every file it adds, updates, deletes or moves.
+    if (tool === "apply_patch" && ev === "PostToolUse") {
+      for (const m of String(ti.command || ti.patch || "").matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/gm)) {
+        const rel = path.relative(root, path.resolve(input.cwd || root, (m[1] || m[2]).trim()));
+        if (!rel.startsWith("..") && !rel.startsWith(M.DIR + path.sep) && rel !== M.DIR) M.journal(root, sid, { kind: "edit", file: rel });
+      }
+      return;
+    }
     if (tool === "Bash" && TEST_RX.test(String(ti.command || ""))) {
-      const resp = input.tool_response || {};
-      const failed = ev === "PostToolUseFailure" || resp.interrupted || (typeof resp.exitCode === "number" && resp.exitCode !== 0) || /\b(\d+\s+failed|failing|FAILED|Error:)\b/.test(String(resp.stdout || "") + String(resp.stderr || ""));
+      const raw = input.tool_response;
+      const resp = raw && typeof raw === "object" ? raw : { stdout: String(raw ?? "") };
+      const code = [resp.exitCode, resp.exit_code, resp.metadata?.exit_code].find((c) => typeof c === "number");
+      const failed = ev === "PostToolUseFailure" || resp.interrupted || (code !== undefined && code !== 0) || /\b(\d+\s+failed|failing|FAILED|Error:)\b/.test(String(resp.stdout || resp.output || "") + String(resp.stderr || ""));
       const command = String(ti.command).replace(/\s+/g, " ").slice(0, 120);
       if (M.scanSecrets(command).length) return;
-      M.journal(root, sid, { kind: "test", command, result: failed ? "fail" : "pass", summary: summarize(`${resp.stdout || ""}\n${resp.stderr || ""}\n${input.error || ""}`) });
+      M.journal(root, sid, { kind: "test", command, result: failed ? "fail" : "pass", summary: summarize(`${resp.stdout || resp.output || ""}\n${resp.stderr || ""}\n${input.error || ""}`) });
     }
     return;
   }
