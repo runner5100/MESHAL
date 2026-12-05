@@ -1,8 +1,10 @@
 # Changelog
 
-## v1.3.0 (unreleased, branch v1.3.0-dev)
+## v1.3.0 (2026-12-05)
 
-Claude Code and OpenAI Codex as one development team. All 32 earlier plugins are kept; one new plugin (33).
+Claude Code and OpenAI Codex as one development team. All 32 earlier plugins are kept; one new plugin (meshal-team), 33 in total.
+
+Not yet tested at release time: Windows/PowerShell, the VS Code extensions, and real Codex model runs (the Codex CLI plugin lifecycle was tested; model runs need the owner's Codex sign-in).
 
 - **Codex support with one source of truth:**
   - Codex reads the same marketplace, plugin manifests, skills (`.agents/skills`) and memory. Nothing is duplicated.
