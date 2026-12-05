@@ -1,11 +1,19 @@
 {
   "name": "meshal",
-  "version": "1.2.0",
-  "description": "Use the MESHAL Claude Code skill library in any project: enable, update, roll back and check skills with official Claude Code plugin commands.",
+  "version": "1.3.0",
+  "description": "Use the MESHAL skill library in any project with Claude Code and OpenAI Codex: enable, update, roll back and check skills with each platform's official plugin commands, and run both agents as one team.",
   "private": true,
   "type": "module",
-  "bin": { "meshal": "bin/meshal.mjs" },
-  "files": ["bin/"],
-  "engines": { "node": ">=18" },
+  "bin": {
+    "meshal": "bin/meshal.mjs"
+  },
+  "files": [
+    "bin/",
+    "plugins/meshal-team/",
+    "plugins/persistent-project-memory/"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "repository": "github:runner5100/MESHAL"
 }

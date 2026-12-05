@@ -26,6 +26,8 @@ function main(input) {
   Object.assign(M.ctx, M.detectAgent(input));
 
   if (M.isLibrary(root)) return; // the MESHAL library itself never gets project memory
+  // meshal-team workers run in throwaway worktrees; the coordinator records their work in the project's memory.
+  if (process.env.MESHAL_WORKER === "1") return;
 
   if (ev === "SessionStart") {
     if (!M.isInitialized(root)) M.init(root);

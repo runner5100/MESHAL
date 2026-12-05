@@ -46,7 +46,9 @@ process.stdin.on("end", () => {
   // ---------- emergency stop (meshal stop): shared by every worktree through the git common dir ----------
   const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8" });
   const stopFile = common.status === 0 ? path.join(common.stdout.trim(), "meshal-stop") : null;
-  if (stopFile && fs.existsSync(stopFile)) {
+  // The owner's own session may still look and resume (one plain command, no chaining); workers may not.
+  const ownerControl = !worker && tool === "Bash" && /\b(meshal|team)(\.mjs)?\s+(resume|status|progress|usage)\b/.test(String(input?.tool_input?.command || "")) && !/[;&|`<>]|\$\(/.test(String(input?.tool_input?.command || ""));
+  if (stopFile && fs.existsSync(stopFile) && !ownerControl) {
     let why = ""; try { why = fs.readFileSync(stopFile, "utf8").trim().slice(0, 200); } catch {}
     block(`the owner stopped all work in this project (meshal stop${why ? `: ${why}` : ""}). Do nothing else; resume with: meshal resume.`);
   }
@@ -70,6 +72,12 @@ process.stdin.on("end", () => {
   if (worker && /\bgit\s+(push|merge|rebase|reset\s+--hard|clean\s+-\w*f|branch\s+-D|tag|commit|checkout\s+(main|master)\b|switch\s+(main|master)\b|worktree|filter-branch|update-ref)\b/.test(cmd)) {
     block("MESHAL workers do not commit, push, merge or rewrite git history: the coordinator commits your work after review and the quality gate.");
   }
+
+  // ---------- paid API and team stop controls are the owner's ----------
+  if (/\b(meshal|team)(\.mjs)?\b[^\n;&|]*--approve-api\b/.test(cmd) || /--plan[ =]api\b/.test(cmd) && /\b(meshal|team)(\.mjs)?\s+agent\b/.test(cmd)) {
+    ask("Switching an agent to a paid API (billed per token) changes cost.");
+  }
+  if (worker && /\b(meshal|team)(\.mjs)?\s+(resume|start|mode|agent)\b/.test(cmd)) block("MESHAL workers do not control the team run.");
 
   // ---------- Bash ----------
   // Is this the central MESHAL library itself? (its marketplace manifest is named "meshal")

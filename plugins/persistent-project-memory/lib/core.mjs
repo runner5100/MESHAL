@@ -213,7 +213,11 @@ export function progress(st) {
   const w = (t) => Number(t.weight) || 1;
   const total = tasks.reduce((s, t) => s + w(t), 0);
   const done = tasks.filter((t) => t.status === "done").reduce((s, t) => s + w(t), 0);
-  return { total: tasks.length, done: tasks.filter((t) => t.status === "done").length, percent: total ? Math.round((done / total) * 100) : 0 };
+  // Only "done" (finished and verified) counts. done-untested, review and doing count as unfinished.
+  const untested = tasks.filter((t) => t.status === "done-untested").length;
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  return { total: tasks.length, done: tasks.filter((t) => t.status === "done").length, untested, doneWeight: done, totalWeight: total, percent: pct,
+    label: `${pct}% (weight ${done}/${total}; ${tasks.filter((t) => t.status === "done").length} of ${tasks.length} tasks done and verified${untested ? `, ${untested} done but untested` : ""})` };
 }
 
 
@@ -257,13 +261,14 @@ export function renderViews(root) {
     section("External services and integrations (no secrets)", by("integration", a).map((x) => `- **${x.id}** ${x.title}${x.purpose ? ` — ${x.purpose}` : ""}${x.config ? ` _(config: ${x.config})_` : ""}`)) + "\n" +
     section("Important files", by("file", a).map((x) => `- **${x.id}** \`${x.path}\` — ${x.role || ""}`));
   const testRows = [...st.tests.values()].sort((x, y) => y.ts.localeCompare(x.ts)).slice(0, 15).map((t) => `- ${t.result === "pass" ? "✅" : "❌"} \`${t.command}\` _(${t.ts.slice(0, 16).replace("T", " ")})_${t.summary ? ` — ${t.summary}` : ""}`);
-  views["PROGRESS.md"] = HEADER("Progress") + `**${pr.percent}%** complete — ${pr.done} of ${pr.total} tasks done (weighted by task weight; dropped tasks excluded).\n\n` +
+  views["PROGRESS.md"] = HEADER("Progress") + `**${pr.label}**. The percent is weighted by task weight; dropped tasks are excluded; only verified tasks count as done.\n\n` +
     section("Latest test results", testRows) + "\n" +
     section("Recent changes", st.changes.slice(-15).reverse().map((c) => `- _${c.ts.slice(0, 16).replace("T", " ")}_ ${c.summary || ""}${c.files?.length ? ` (${c.files.slice(0, 6).join(", ")}${c.files.length > 6 ? ", …" : ""})` : ""}`));
-  const order = { doing: 0, blocked: 1, todo: 2 };
+  const order = { doing: 0, review: 1, blocked: 2, "needs-owner": 3, todo: 4 };
   views["TASKS.md"] = HEADER("Tasks") +
     section("Open", tasks.filter((t) => t.status in order).sort((x, y) => order[x.status] - order[y.status]).map((t) => `- [ ] **${t.id}** ${t.title} — ${t.status}${t.weight ? ` (weight ${t.weight})` : ""}`)) + "\n" +
-    section("Done", tasks.filter((t) => t.status === "done").map((t) => `- [x] **${t.id}** ${t.title} _(${day(t.updated || t.created)})_`)) + "\n" +
+    section("Done and verified", tasks.filter((t) => t.status === "done").map((t) => `- [x] **${t.id}** ${t.title} _(${day(t.updated || t.created)})_`)) + "\n" +
+    section("Done but not verified (tests or checks missing)", tasks.filter((t) => t.status === "done-untested").map((t) => `- [~] **${t.id}** ${t.title}${t.note ? ` — ${t.note}` : ""}`)) + "\n" +
     section("Dropped", tasks.filter((t) => t.status === "dropped").map((t) => line(t)));
   views["BUGS.md"] = HEADER("Bugs and problems") +
     section("Open (unresolved)", by("bug", a).filter((b) => b.status !== "fixed").map((b) => `${line(b)}${b.cause ? `\n  - Cause: ${b.cause}` : ""}`)) + "\n" +
@@ -287,13 +292,13 @@ export function renderIndex(root, st = state(root)) {
   const c = config(root);
   const a = st.active;
   const pr = progress(st);
-  const open = by("task", a).filter((t) => ["doing", "blocked", "todo"].includes(t.status));
-  const order = { doing: 0, blocked: 1, todo: 2 };
+  const open = by("task", a).filter((t) => ["doing", "review", "blocked", "needs-owner", "todo"].includes(t.status));
+  const order = { doing: 0, review: 1, blocked: 2, "needs-owner": 3, todo: 4 };
   const counts = Object.keys(TYPES).filter((t) => !["next", "current", "project", "test", "change"].includes(t))
     .map((t) => [t, by(t, a).length]).filter(([, n]) => n).map(([t, n]) => `${TYPES[t].title} ${n}`).join(" · ");
   const vision = st.project.vision?.text || st.project.summary?.text || st.project.goal?.text;
   return HEADER("Memory index") +
-    `${vision ? `**Project:** ${vision}\n\n` : ""}**Progress:** ${pr.percent}% (${pr.done}/${pr.total} tasks)  \n**Next step:** ${nextStep(st) || "_not set_"}  \n**Current work:** ${st.current?.task || "_not set_"}\n\n` +
+    `${vision ? `**Project:** ${vision}\n\n` : ""}**Progress:** ${pr.label}  \n**Next step:** ${nextStep(st) || "_not set_"}  \n**Current work:** ${st.current?.task || "_not set_"}\n\n` +
     section(`Open tasks (${open.length})`, open.sort((x, y) => order[x.status] - order[y.status]).slice(0, c.indexOpenTasks).map((t) => `- ${t.id} ${t.title} — ${t.status}`)) + "\n" +
     section("Latest decisions", by("decision", a).filter((d) => d.status !== "superseded").slice(-c.indexDecisions).reverse().map((d) => `- ${d.id} ${d.title}`)) + "\n" +
     section("Open problems", by("bug", a).filter((b) => b.status !== "fixed").slice(-5).reverse().map((b) => `- ${b.id} ${b.title}`)) + "\n" +
@@ -353,7 +358,7 @@ export function renderHandoff(root, sid, extra = {}) {
   let sessFiles = sessionFiles(root, sid);
   if (!sessFiles.length) sessFiles = [...new Set(st.changes.slice(-3).flatMap((c) => c.files || []))];
   const doneHere = st.all.filter((t) => t.type === "task" && t.status === "done" && (history(st, t.id).some((h) => h.sid === sid && h.fields?.status === "done") || (mine(t) && t.status === "done")));
-  const open = by("task", st.active).filter((t) => ["doing", "blocked", "todo"].includes(t.status));
+  const open = by("task", st.active).filter((t) => ["doing", "review", "blocked", "needs-owner", "todo"].includes(t.status));
   const decisions = by("decision", st.active).filter((d) => d.status !== "superseded");
   const recentDecisions = decisions.filter(mine).length ? decisions.filter(mine) : decisions.slice(-3);
   const tests = [...st.tests.values()].sort((x, y) => y.ts.localeCompare(x.ts)).slice(0, 6);

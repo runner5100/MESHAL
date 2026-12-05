@@ -8,7 +8,7 @@ export const LIB = path.resolve(path.dirname(new URL(import.meta.url).pathname),
 export const MEM_HANDLER = path.join(LIB, "plugins/persistent-project-memory/hooks/handler.mjs");
 export const MEM_CLI = path.join(LIB, "plugins/persistent-project-memory/bin/memory.mjs");
 export const GUARD = path.join(LIB, "plugins/meshal-core/hooks/guard.mjs");
-export const TEAM_CLI = path.join(LIB, "plugins/meshal-team/bin/team.mjs");
+export const TEAM_CLI = path.join(LIB, "plugins/meshal-team/cli/team.mjs");
 
 // A fresh git project with one commit, isolated HOME so global files never touch the real account.
 export function project(name = "proj", { remote = `https://example.com/${name}.git` } = {}) {

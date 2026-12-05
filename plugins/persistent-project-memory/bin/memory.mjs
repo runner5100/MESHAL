@@ -90,7 +90,7 @@ const commands = {
     const count = (t) => st.active.filter((i) => i.type === t).length;
     let hand = "-"; try { hand = (fs.readFileSync(path.join(M.memDir(root), "HANDOFF.md"), "utf8").match(/at=(\S+)/) || [])[1]; } catch {}
     out([`Project memory: ${M.identity(root).name} (${M.identity(root).id})`,
-      `Progress: ${pr.percent}% (${pr.done}/${pr.total} tasks)  ·  next: ${M.nextStep(st) || "not set"}`,
+      `Progress: ${pr.label}  ·  next: ${M.nextStep(st) || "not set"}`,
       `Active: ${count("task")} tasks, ${count("decision")} decisions, ${count("requirement")} requirements, ${count("bug")} bugs, ${count("architecture") + count("integration") + count("file")} architecture items, ${count("idea")} ideas`,
       `Stored: ${d.stats.events} events in ${d.stats.logs} session logs; ${d.stats.archived} archived/forgotten`,
       `Handoff: ${hand}  ·  git: ${r.git ? `${r.branch}@${r.head}` : "no git"}${r.memoryDirty ? "  ·  memory has uncommitted changes" : ""}`,

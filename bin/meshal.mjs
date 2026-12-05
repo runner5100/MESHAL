@@ -5,6 +5,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import * as CX from "./codex.mjs";
 
 const SOURCE = process.env.MESHAL_SOURCE || "https://github.com/runner5100/MESHAL.git";
 const MP = "meshal";
@@ -186,8 +188,19 @@ function checkOptIn(names, optIn, flags) {
 }
 
 // ---------- commands ----------
+// Which agents a command applies to: --target claude|codex|both, else every agent MESHAL is enabled for here.
+function targets(flags, { forEnable = false } = {}) {
+  const t = flags.target;
+  if (t && !["claude", "codex", "both"].includes(t)) fail("--target must be claude, codex or both");
+  if (t) return { claude: t !== "codex", codex: t !== "claude" };
+  if (forEnable) return { claude: true, codex: false };
+  const here = { claude: !!pinnedVersion(), codex: !!CX.state(project()) };
+  if (!here.claude && !here.codex) fail("MESHAL is not enabled here; run: meshal enable [--target claude|codex|both]");
+  return here;
+}
 function enable({ flags }) {
-  requireClaude();
+  const tg = targets(flags, { forEnable: true });
+  if (tg.claude) requireClaude();
   const all = tags();
   if (!all.length) fail("the library has no released version yet");
   const version = flags.version || all.at(-1);
@@ -204,6 +217,8 @@ function enable({ flags }) {
   checkOptIn(want, optIn, flags);
   want = [CORE, ...want.filter((n) => n !== CORE)];
   say(`MESHAL ${version} → ${project()}`);
+  if (tg.codex) enableCodex(version, want, catalog.meta, flags);
+  if (!tg.claude) return;
   const added = [];
   const already = new Set(installedHere().map((p) => p.id));
   guarded(() => {
@@ -224,9 +239,46 @@ function enable({ flags }) {
   say(`✓ enabled ${want.length} MESHAL plugins (${version}). Restart Claude Code in this project to load them.`);
 }
 
+// ---------- Codex (see bin/codex.mjs) ----------
+function enableCodex(version, want, meta, flags) {
+  const skip = want.filter((n) => !CX.codexSupported(n, meta));
+  const plugins = want.filter((n) => CX.codexSupported(n, meta));
+  if (skip.length) say(`  Codex: not added (Claude-only content, see docs/CODEX.md): ${skip.join(", ")}`);
+  if (flags["with-lemo"]) say("  Codex: Lemo-OpusCar is added for Claude Code only");
+  const r = CX.apply(project(), { source: SOURCE, version, plugins, say });
+  say(`✓ Codex: ${plugins.length} MESHAL plugins configured in .codex/config.toml (${version})${r.installed ? " and installed" : ""}. Restart Codex in this project to load them.`);
+}
+function codexToggle(on, names) {
+  const st = CX.state(project());
+  const meta = catalogAt(st.version).meta || {};
+  const plugins = new Set(st.plugins), off = new Set(st.off || []);
+  for (const n of names) {
+    if (!CX.codexSupported(n, meta)) { say(`  Codex: ${n} has Claude-only content; left out for Codex`); continue; }
+    if (on) { plugins.add(n); off.delete(n); } else off.add(n);
+  }
+  CX.apply(project(), { source: SOURCE, version: st.version, plugins: [...plugins], off: [...off], say });
+  say("✓ Codex: done. Restart Codex in this project to apply.");
+}
+function codexMove(version, label) {
+  const st = CX.state(project());
+  if (st.version === version) { say(`Codex: already on ${version}`); return; }
+  const cat = catalogAt(version);
+  const names = new Set(cat.plugins.map((p) => p.name));
+  const present = st.plugins.filter((n) => names.has(n) && CX.codexSupported(n, cat.meta || {}));
+  const gone = st.plugins.filter((n) => !present.includes(n));
+  CX.apply(project(), { source: SOURCE, version, plugins: present, remember: st.plugins, off: st.off || [], say });
+  if (gone.length) say(`  Codex: not in ${version} (kept in your list, back when a version has them): ${gone.join(", ")}`);
+  say(`✓ Codex ${label}: ${st.version} → ${version}. Restart Codex in this project. Undo: meshal rollback ${st.version} --target codex`);
+}
+
 function toggle(on, { rest, flags }) {
+  const tg = targets(flags);
+  if (!rest.length) fail(`usage: meshal ${on ? "on" : "off"} <skill> [more skills]`);
+  if (!on && rest.includes(CORE)) fail("meshal-core holds the safety rules and stays on; use `meshal disable` to remove MESHAL");
+  if (tg.codex) codexToggle(on, rest);
+  if (!tg.claude) return;
   requireClaude();
-  if (!pinnedVersion()) fail("MESHAL is not enabled here; run: meshal enable");
+  if (!pinnedVersion()) fail("MESHAL is not enabled here for Claude Code; run: meshal enable");
   if (!rest.length) fail(`usage: meshal ${on ? "on" : "off"} <skill> [more skills]`);
   if (!on && rest.includes(CORE)) fail("meshal-core holds the safety rules and stays on; use `meshal disable` to remove MESHAL");
   const have = new Set(installedHere().map((p) => p.id.split("@")[0]));
@@ -295,19 +347,29 @@ function moveTo(target, label) {
   if (fresh.length && label === "update") say(`  new in ${target} (not enabled): ${fresh.join(", ")}  → meshal on <name>`);
   say(`✓ ${label} done. Restart Claude Code in this project to apply. Undo: meshal rollback ${current}`);
 }
-function update({ flags }) { const all = tags(); moveTo(flags.to || all.at(-1), "update"); }
-function rollback({ rest }) {
+function update({ flags }) {
+  const tg = targets(flags), all = tags(), to = flags.to || all.at(-1);
+  if (!all.includes(to)) fail(`unknown version ${to}`);
+  if (tg.codex) codexMove(to, "update");
+  if (tg.claude) moveTo(to, "update");
+}
+function rollback({ rest, flags }) {
+  const tg = targets(flags);
   let target = rest[0];
   if (!target) {
-    const h = readJson(stateFile(), {}).history || [];
+    const h = (tg.claude ? readJson(stateFile(), {}).history : CX.state(project())?.history) || [];
     target = h.length >= 2 ? h.at(-2).version : null;
     if (!target) fail("no earlier version recorded; give one: meshal rollback v1.0.0 (see: meshal versions)");
   }
   if (!tags().includes(target)) fail(`unknown version ${target}`);
-  moveTo(target, "rollback");
+  if (tg.codex) codexMove(target, "rollback");
+  if (tg.claude) moveTo(target, "rollback");
 }
 
-function disable() {
+function disable({ flags }) {
+  const tg = targets(flags);
+  if (tg.codex && CX.remove(project())) say("✓ MESHAL removed from this project's Codex settings (.codex/config.toml block; your other Codex settings are untouched)");
+  if (!tg.claude) return;
   requireClaude();
   const mine = installedHere();
   const st = readJson(stateFile(), {});
@@ -331,6 +393,10 @@ function disable() {
 }
 
 function status() {
+  const cx = CX.state(project());
+  if (cx) say(`Codex:    MESHAL ${cx.version} · ${cx.plugins.length - (cx.off || []).length} plugins on (.codex/config.toml)`);
+  team(["status"], { optional: true });
+  if (!pinnedVersion() && cx) return;
   requireClaude();
   const pinned = pinnedVersion();
   const all = tags();
@@ -428,7 +494,12 @@ function doctorLibrary(root, ok, bad, warn) {
     const pdir = path.join(root, "plugins", d);
     const m = readJson(path.join(pdir, ".claude-plugin", "plugin.json"), {});
     const r = run("claude", ["plugin", "validate", pdir, "--strict"]);
-    if (r.status !== 0) bad(`plugins/${d}: validation failed\n${(r.stdout + r.stderr).trim()}`); else valid++;
+    // Newer Claude Code warns that claude.ai (not Claude Code) refuses plugins with a bin/ folder. MESHAL is not
+    // published on claude.ai, so that one warning is a note; any other warning still fails.
+    const warnings = (r.stdout + r.stderr).match(/Found (\d+) warning/);
+    const binOnly = r.status !== 0 && warnings?.[1] === "1" && /> bin: claude\.ai refuses/.test(r.stdout + r.stderr) && run("claude", ["plugin", "validate", pdir]).status === 0;
+    if (binOnly) { warn(`plugins/${d}: has a bin/ folder (fine for Claude Code and Codex; claude.ai's plugin directory would refuse it)`); valid++; }
+    else if (r.status !== 0) bad(`plugins/${d}: validation failed\n${(r.stdout + r.stderr).trim()}`); else valid++;
     const entry = catalog.plugins.find((p) => p.name === d);
     if (entry && entry.version !== m.version) bad(`plugins/${d}: version ${m.version} but marketplace.json says ${entry.version}`);
     if (!m.description || m.description.length < 15) bad(`plugins/${d}: description missing or broken`);
@@ -558,6 +629,25 @@ function release({ rest, flags }) {
   } else say(`  push it: git push origin HEAD ${version}`);
 }
 
+// ---------- team (plugins/meshal-team): Claude Code + Codex working as one team ----------
+function teamCli() {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const found = [path.join(here, "..", "plugins", "meshal-team", "cli", "team.mjs")];
+  for (const cache of [path.join(os.homedir(), ".claude", "plugins", "cache", MP, "meshal-team"), path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "plugins", "cache", MP, "meshal-team")]) {
+    try { for (const v of fs.readdirSync(cache).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))) found.push(path.join(cache, v, "cli", "team.mjs")); } catch {}
+  }
+  return found.find((f) => fs.existsSync(f));
+}
+function team(argv, { optional = false } = {}) {
+  const cli = teamCli();
+  if (!cli) { if (optional) return; fail("the meshal-team plugin is not available: meshal on meshal-team [--target both]"); }
+  if (optional && run("git", ["rev-parse", "--git-dir"], { cwd: project() }).status !== 0) return;
+  const r = spawnSync(process.execPath, [cli, ...argv], { cwd: process.cwd(), stdio: optional ? "pipe" : "inherit", encoding: "utf8" });
+  if (optional) { if (r.status === 0 && r.stdout) process.stdout.write(r.stdout); return; }
+  if (!optional && r.status) process.exitCode = r.status;
+}
+const TEAM = ["start", "pause", "resume", "stop", "quality", "usage", "progress", "tasks", "task", "mode", "agent", "team"];
+
 function help() {
   say(`meshal: use the MESHAL skill library in this project (official Claude Code plugins)
 
@@ -572,6 +662,12 @@ In any project:
   versions               list library versions
   doctor                 health and compatibility checks
   disable                remove MESHAL from this project (keeps everything else)
+  --target claude|codex|both   which agent(s): enable defaults to claude; other commands act on every agent enabled here
+
+Claude Code + Codex as one team (plugin meshal-team; works in Claude Code, Codex or a terminal):
+  start ["goal"] [--mode economy|balanced|performance|max-quality|adaptive] [--only claude|codex] [--detach]
+  progress [--scan] · tasks · task "title" [--files ..] · quality [--base REF] · usage [day|week|month]
+  pause · resume · stop ["reason"] · mode <name> · agent <claude|codex> [on|off] [--plan ...] · team doctor
 
 In the MESHAL repository:
   add-skill <owner/repo> <skill> [--reviewed "reason"] [--category name]
@@ -583,7 +679,8 @@ const [cmd, ...argv] = process.argv.slice(2);
 const opts = parseFlags(argv);
 const table = { enable, on: (o) => toggle(true, o), off: (o) => toggle(false, o), status, list: status, update, rollback, versions, doctor, disable, "add-skill": addSkill, release, help, "--help": help, "-h": help };
 try {
-  (table[cmd] || help)(opts);
+  if (TEAM.includes(cmd)) team(cmd === "team" ? argv : [cmd === "task" ? "add" : cmd, ...argv]);
+  else (table[cmd] || help)(opts);
 } catch (e) {
   if (!(e instanceof MeshalError)) throw e;
   console.error(`✗ ${e.message}`);

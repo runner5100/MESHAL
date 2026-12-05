@@ -1,9 +1,10 @@
 {
-  "$comment": "MESHAL metadata read by bin/meshal.mjs at the project's pinned version: profiles, opt-in plugins, what each plugin needs to really work, and overlaps.",
+  "$comment": "MESHAL metadata read by bin/meshal.mjs at the project's pinned version: profiles, opt-in plugins, what each plugin needs to really work, and overlaps, and which agents each plugin works in (targets; default both).",
   "profiles": {
     "minimal": [],
     "dev": [
       "persistent-project-memory",
+      "meshal-team",
       "writing-plans",
       "test-driven-development",
       "ponytail",
@@ -36,6 +37,7 @@
     ],
     "exec-ai": [
       "persistent-project-memory",
+      "meshal-team",
       "luxury-web-design",
       "frontend-design",
       "ui-ux-pro-max",
@@ -57,6 +59,14 @@
       "typescript-lsp",
       "sentry",
       "github"
+    ],
+    "team": [
+      "persistent-project-memory",
+      "meshal-team",
+      "writing-plans",
+      "test-driven-development",
+      "ponytail-review",
+      "playwright"
     ]
   },
   "optIn": {
@@ -75,7 +85,8 @@
     "security-guidance": "nothing; warnings only (MESHAL build: no model reviews, no cost)",
     "agent-reach": "nothing for public reading (logins are blocked)",
     "hyperframes": "npx hyperframes (downloads on first use)",
-    "persistent-project-memory": "nothing; creates .project-memory/ in the project (commit it to share across devices)"
+    "persistent-project-memory": "nothing; creates .project-memory/ in the project (commit it to share across devices)",
+    "meshal-team": "git, and the Claude Code and/or Codex CLI signed in with the owner's own plan; no paid API unless the owner approves (meshal agent ... --approve-api)"
   },
   "overlaps": [
     [
@@ -126,6 +137,12 @@
       "ralph-loop",
       "feature-dev",
       "a well-defined task to repeat until done (with limits): ralph-loop; designing a new feature: feature-dev"
+    ],
+    [
+      "meshal-team",
+      "ralph-loop",
+      "feature-dev",
+      "a whole project or many tasks with both agents, review and a quality gate: meshal-team; one task looped until done: ralph-loop; one guided feature in Claude Code: feature-dev"
     ]
   ],
   "duplicatesElsewhere": [
@@ -142,5 +159,22 @@
     "typescript-lsp",
     "ralph-loop",
     "automation-recommender"
-  ]
+  ],
+  "targets": {
+    "feature-dev": [
+      "claude"
+    ],
+    "pr-review-toolkit": [
+      "claude"
+    ],
+    "typescript-lsp": [
+      "claude"
+    ],
+    "ralph-loop": [
+      "claude"
+    ],
+    "automation-recommender": [
+      "claude"
+    ]
+  }
 }
