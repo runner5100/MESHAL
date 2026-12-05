@@ -208,6 +208,12 @@ async function exec(C, agent, job, role, task) {
   }
   return res;
 }
+// Ids of this task and every task that waits on it, directly or not.
+export function dependentsOf(tasks, id) {
+  const out = new Set([id]);
+  for (let grew = true; grew;) { grew = false; for (const t of tasks) if (!out.has(t.id) && (t.deps || []).some((d) => out.has(d))) { out.add(t.id); grew = true; } }
+  return out;
+}
 // The same piece of work asked for twice: overlapping files, or titles sharing most of their words.
 const words = (s) => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
 export function sameWork(tasks, want) {
@@ -290,11 +296,15 @@ async function runTask(C, task, pick) {
     if (lastReport.needsOwner) { B.update(root, sid, task.id, { status: "needs-owner", question: String(lastReport.needsOwner).slice(0, 500) }); C.log(`? ${task.id} needs the owner: ${lastReport.needsOwner}`); return; }
     if (lastReport.blocked) {
       const nt = lastReport.needsTask, cur = B.tasks(root).find((t) => t.id === task.id) || task;
-      if (nt?.title && (cur.unblocks || 0) < 2) { // self-unblocking: the missing change becomes its own task, then this one runs again
+      const all = B.tasks(root), after = dependentsOf(all, task.id); // never this task or anything waiting on it: no cycles
+      const askingForItself = nt?.title && sameWork([cur], nt);
+      if (nt?.title && !askingForItself && (cur.unblocks || 0) < 2) { // self-unblocking: the missing change becomes its own task, then this one runs again
         commitAll(wt, `${task.id}: work in progress (waiting for a prerequisite)`);
         // Parallel tasks often hit the same obstacle: reuse a matching prerequisite instead of adding a duplicate.
-        const same = sameWork(B.tasks(root).filter((t) => t.prereq && t.status !== "blocked"), nt);
-        const pre = same || B.addTask(root, sid, { title: String(nt.title).slice(0, 200), files: nt.files, kind: "infra", risk: task.risk, weight: 1, accept: nt.why ? [String(nt.why).slice(0, 300)] : [], core: true, prereq: true });
+        const same = sameWork(all.filter((t) => t.prereq && t.status !== "blocked" && !after.has(t.id)), nt);
+        // The requester's reason says the change is outside ITS files; worded as-is it reads as a limit on this task, so frame it.
+        const accept = [`${String(nt.title).slice(0, 200)}: this task owns ${(nt.files || []).join(", ") || "the files it needs"} and must change them`, ...(nt.why ? [`Why another task needs it: ${String(nt.why).slice(0, 300)}`] : [])];
+        const pre = same || B.addTask(root, sid, { title: String(nt.title).slice(0, 200), files: nt.files, kind: "infra", risk: task.risk, weight: 1, accept, core: true, prereq: true });
         B.update(root, sid, task.id, { status: "todo", deps: [...new Set([...(cur.deps || []), pre.id])], unblocks: (cur.unblocks || 0) + 1, note: `waiting for ${pre.id}: ${String(lastReport.blocked).slice(0, 300)}` });
         C.log(`  ↪ ${task.id} needs "${pre.title}" first: ${same ? `reusing ${pre.id} (${pre.status})` : `added ${pre.id}`}, then it resumes`);
         return;

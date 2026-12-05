@@ -8,7 +8,7 @@ import * as B from "../plugins/meshal-team/lib/board.mjs";
 import * as R from "../plugins/meshal-team/lib/router.mjs";
 import * as G from "../plugins/meshal-team/lib/gate.mjs";
 import { scan } from "../plugins/meshal-team/lib/scan.mjs";
-import { sameWork } from "../plugins/meshal-team/lib/run.mjs";
+import { sameWork, dependentsOf } from "../plugins/meshal-team/lib/run.mjs";
 import { DEFAULTS, MODES } from "../plugins/meshal-team/lib/config.mjs";
 
 const cfg = (mode = "adaptive", agents = {}) => ({ ...DEFAULTS, mode, limits: MODES[mode], agents: { claude: { ...DEFAULTS.agents.claude, ...agents.claude }, codex: { ...DEFAULTS.agents.codex, ...agents.codex } } });
@@ -100,4 +100,13 @@ test("prerequisites: two parallel tasks asking for the same fix share one task (
   assert.equal(sameWork(open, { title: "Fix npm test script so node --test finds the test files" })?.id, "p1");
   assert.equal(sameWork(open, { title: "Update test runner config", files: ["package.json"] })?.id, "p1");
   assert.equal(sameWork(open, { title: "Add regional tax table", files: ["src/tax.js"] }), null);
+});
+
+test("prerequisites never form a cycle: a task is not reused as its own prerequisite (real run, 2026-12-05)", () => {
+  const tasks = [{ id: "a", deps: [] }, { id: "b", deps: ["a"] }, { id: "c", deps: ["b"] }, { id: "d", deps: [] }];
+  assert.deepEqual([...dependentsOf(tasks, "a")].sort(), ["a", "b", "c"]);
+  const pre = { id: "p", title: "Fix npm test discovery", files: ["package.json"], prereq: true, deps: [] };
+  const all = [pre, { id: "x", deps: ["p"] }];
+  const after = dependentsOf(all, "p");
+  assert.equal(sameWork(all.filter((t) => t.prereq && !after.has(t.id)), { title: "Fix npm test discovery" }), null);
 });
