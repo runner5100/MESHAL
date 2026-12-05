@@ -102,7 +102,9 @@ function parseCodex(stdout, outFile) {
   let failed = null, model = null;
   for (const line of stdout.split("\n")) {
     let e; try { e = JSON.parse(line); } catch { continue; }
-    if (e.type === "turn.completed" && e.usage) { usage.input += e.usage.input_tokens || 0; usage.cached += e.usage.cached_input_tokens || 0; usage.output += (e.usage.output_tokens || 0) + (e.usage.reasoning_output_tokens || 0); }
+    // Codex's input_tokens already include cached_input_tokens, and output_tokens already include reasoning
+    // (Codex's own total = non-cached input + output). Store non-cached input so it means the same as Claude's.
+    if (e.type === "turn.completed" && e.usage) { const c = e.usage.cached_input_tokens || 0; usage.input += Math.max(0, (e.usage.input_tokens || 0) - c); usage.cached += c; usage.output += e.usage.output_tokens || 0; }
     if (e.type === "turn.failed" || e.type === "error") failed = e.error?.message || e.message || JSON.stringify(e).slice(0, 500);
     if (e.model) model = e.model;
   }

@@ -1,6 +1,6 @@
 {
   "name": "meshal-team",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Claude Code and OpenAI Codex as one development team: plans a goal into tasks with dependencies and file claims, runs independent tasks in parallel in git worktrees, routes each task to the agent with the best measured results, has the other agent review, accepts work only through an evidence-based quality gate (tests, secret scan, completion scan, independent review), fixes and retries within limits, merges into a local integration branch (never pushes), switches agent on usage limits, records everything in the shared project memory, and reports progress and usage honestly. No paid API without the owner's approval.",
   "author": {
     "name": "runner5100",
