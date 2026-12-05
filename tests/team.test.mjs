@@ -154,3 +154,19 @@ test("a worker blocked by a change outside its files gets a prerequisite task an
   const integ = p.git("branch", "--list", "meshal/integration-*").stdout.trim().replace(/^[*+ ]+/, "");
   assert.match(p.git("ls-tree", "-r", "--name-only", integ).stdout, /src\/b\.js[\s\S]*src\/config\.js|src\/config\.js[\s\S]*src\/b\.js/);
 });
+
+test("a worker's owner question: recorded, one pushback with a reversible default, stops only if asked again (real run, 2026-12-05)", () => {
+  const p = teamProject("askowner");
+  p.team(["add", "Module B", "--files", "src/b.js"]);
+  p.team(["add", "Module C", "--files", "src/c.js"]);
+  const r = p.team(["start", "--only", "claude"], "asks-owner");
+  assert.equal(r.code, 0, r.out + r.err);
+  const ts = p.tasks();
+  const b = ts.find((x) => x.title === "Module B"), c = ts.find((x) => x.title === "Module C");
+  assert.equal(c.status, "done", r.out);           // asked once, then finished with a default
+  assert.equal(b.status, "needs-owner", r.out);    // asked again (credentials): stops for the owner
+  const asked = ts.filter((x) => x.status === "needs-owner" && x.title.startsWith("Owner decision: ")).map((x) => x.title);
+  assert.ok(asked.some((x) => /VAT rate/.test(x)), asked.join("\n"));
+  assert.ok(asked.some((x) => /payment provider API key/.test(x)), asked.join("\n"));
+  assert.equal(asked.filter((x) => /API key/.test(x)).length, 1); // not recorded twice
+});

@@ -63,16 +63,20 @@ function diffFor(wt, base, cap = 60000) {
 // ---------- prompts (task brief only, never a conversation) ----------
 function memoryBrief(root, task) {
   const st = M.state(root);
-  const dec = st.active.filter((i) => i.type === "decision" && i.status !== "superseded").slice(-6).map((d) => `- ${d.title}${d.why ? ` (why: ${d.why})` : ""}`);
+  const live = st.active.filter((i) => i.type === "decision" && i.status !== "superseded");
+  // Every planner assumption reaches every worker (they stand in for owner answers); other decisions: the latest 6.
+  const asm = live.filter((d) => d.assumption).slice(-12).map((d) => `- ${d.title}`);
+  const dec = live.filter((d) => !d.assumption).slice(-6).map((d) => `- ${d.title}${d.why ? ` (why: ${d.why})` : ""}`);
+  const asked = B.tasks(root).filter((t) => t.status === "needs-owner" && t.id !== task.id).slice(0, 8).map((t) => `- ${t.title.replace(/^Owner decision: /, "")}`);
   const rej = st.active.filter((i) => i.type === "rejected").slice(-4).map((d) => `- rejected: ${d.title}${d.why ? ` (why: ${d.why})` : ""}`);
   const rel = M.search(root, `${task.title} ${(task.files || []).join(" ")}`, { limit: 5 }).filter((h) => !["change", "test", "next", "current", "task"].includes(h.i.type)).map((h) => `- ${h.i.type} ${h.i.id}: ${M.itemText(h.i).slice(0, 200)}`);
   const vision = st.project.vision?.text || st.project.summary?.text || st.project.goal?.text;
-  return [vision && `Project: ${vision}`, dec.length && `Decisions:\n${dec.join("\n")}`, rej.length && rej.join("\n"), rel.length && `Related memory:\n${rel.join("\n")}`].filter(Boolean).join("\n\n").slice(0, 3500);
+  return [vision && `Project: ${vision}`, asm.length && `Assumptions in force until the owner decides (build with them, keep such values easy to change, do not ask again):\n${asm.join("\n")}`, asked.length && `Already asked the owner (do not ask again; use the assumptions above):\n${asked.join("\n")}`, dec.length && `Decisions:\n${dec.join("\n")}`, rej.length && rej.join("\n"), rel.length && `Related memory:\n${rel.join("\n")}`].filter(Boolean).join("\n\n").slice(0, 3500);
 }
 const REPORT = `End your reply with one JSON object (and nothing after it):
 {"summary": "what you changed and why, 1-3 sentences", "tests": [{"command": "...", "result": "pass|fail"}], "decisions": [{"title": "...", "why": "..."}], "blocked": null, "needsTask": null, "needsOwner": null}
 Set "blocked" to the reason if a technical obstacle stops you. If the obstacle is a change outside your files, also set "needsTask": {"title": "...", "files": ["..."], "why": "..."} and the team will do it first, then hand this task back to you.
-Set "needsOwner" only for a business decision, extra cost, credentials or an approval; decide ordinary technical details yourself and list them in "decisions".`;
+Set "needsOwner" only for a business decision, extra cost, credentials or an approval that has no safe, reversible default; decide ordinary technical details yourself and list them in "decisions". When a business value is unknown (prices, rates, lists), build with a clearly labelled, easy-to-change default and list it in "decisions".`;
 
 function buildPrompt(root, task, { agent, findings, proposals, recovery, attempt }) {
   return [
@@ -274,7 +278,7 @@ async function runTask(C, task, pick) {
   if (B.git(wt, "merge", "--no-edit", "-q", C.integration.branch) === null) { B.git(wt, "merge", "--abort"); C.log(`  ⚠ ${task.id}: could not bring in the latest integration changes; continuing on its own base`); }
   const base = B.git(wt, "merge-base", "HEAD", C.integration.branch);
   const t0 = Date.now();
-  let agent = builder, attempts = 0, reviews = 0, firstTryPass = null, findings = [], recovery = null, last = null, lastReport = null, prev = null, used = 0, reviewedLast = false;
+  let pushedBack = false, agent = builder, attempts = 0, reviews = 0, firstTryPass = null, findings = [], recovery = null, last = null, lastReport = null, prev = null, used = 0, reviewedLast = false;
   const fixed = [];
   const proposals = collab.council ? await council(C, task, wt) : null;
   const maxAttempts = 1 + collab.fixAttempts;
@@ -293,7 +297,17 @@ async function runTask(C, task, pick) {
     recovery = null;
     if (!res.ok) { findings = [{ severity: "high", category: "code", issue: `the worker did not finish: ${String(res.error).slice(0, 300)}` }]; if (otherAgent(C, agent)) agent = otherAgent(C, agent); continue; }
     lastReport = res.json || {};
-    if (lastReport.needsOwner) { B.update(root, sid, task.id, { status: "needs-owner", question: String(lastReport.needsOwner).slice(0, 500) }); C.log(`? ${task.id} needs the owner: ${lastReport.needsOwner}`); return; }
+    if (lastReport.needsOwner) {
+      const q = String(lastReport.needsOwner).slice(0, 500);
+      if (!pushedBack) { // one pushback: the owner still gets the question, the task goes on with a reversible default
+        pushedBack = true;
+        if (!sameWork(B.tasks(root).filter((t) => t.status === "needs-owner"), { title: q })) B.addTask(root, sid, { title: `Owner decision: ${q}`, status: "needs-owner", kind: "research", files: [".none"] });
+        findings = [{ severity: "high", category: "requirements", issue: `Your question is now with the owner: "${q.slice(0, 200)}". Do not wait: finish the task with a safe, clearly labelled, easy-to-change default (use the recorded assumptions), and list it in "decisions". Repeat needsOwner only if it needs credentials, payment or an approval.` }];
+        C.log(`  ? ${task.id} asked the owner (${q.slice(0, 120)}): recorded; continuing with a reversible default`);
+        continue;
+      }
+      B.update(root, sid, task.id, { status: "needs-owner", question: q }); C.log(`? ${task.id} needs the owner: ${q}`); return;
+    }
     if (lastReport.blocked) {
       const nt = lastReport.needsTask, cur = B.tasks(root).find((t) => t.id === task.id) || task;
       const all = B.tasks(root), after = dependentsOf(all, task.id); // never this task or anything waiting on it: no cycles

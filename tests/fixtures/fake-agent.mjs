@@ -52,6 +52,11 @@ export async function main(agent) {
       text = JSON.stringify({ summary: "", blocked: "src/b.js needs src/config.js, which is outside my files", needsTask: { title: "Add src/config.js", files: ["src/config.js"], why: "config exists" }, needsOwner: null });
       return emit(agent, text, outFile);
     }
+    if (scenario === "asks-owner" && (files.includes("src/b.js") || (files.includes("src/c.js") && !/Your question is now with the owner/.test(prompt)))) {
+      const q = files.includes("src/b.js") ? "Need the payment provider API key" : "What VAT rate applies in each region?";
+      text = JSON.stringify({ summary: "", blocked: null, needsTask: null, needsOwner: q });
+      return emit(agent, text, outFile);
+    }
     const broken = scenario === "bug-first" && !/Fix these verified problems/.test(prompt);
     for (const f of files) {
       fs.mkdirSync(path.dirname(path.join(cwd, f)), { recursive: true });
