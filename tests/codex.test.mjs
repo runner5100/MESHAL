@@ -16,7 +16,7 @@ test("Codex: project-scoped, version-pinned enable, toggles, rollback/update and
   const home = fs.mkdtempSync(path.join(os.homedir(), ".meshal-cx-home-")); // Codex refuses helper files under /tmp
   try {
     spawnSync("git", ["init", "-q"], { cwd: dir }); spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "i"], { cwd: dir });
-    fs.writeFileSync(path.join(home, "config.toml"), `[projects."${fs.realpathSync(dir)}"]\ntrust_level = "trusted"\n`); // the owner trusting the project in Codex
+    fs.writeFileSync(path.join(home, "config.toml"), `[projects.${JSON.stringify(fs.realpathSync(dir))}]\ntrust_level = "trusted"\n`); // the owner trusting the project in Codex
     fs.mkdirSync(path.join(dir, ".codex")); fs.writeFileSync(path.join(dir, ".codex", "config.toml"), 'approval_policy = "on-request"\n');
     const env = { ...process.env, CODEX_HOME: home, MESHAL_SOURCE: LIB };
     const m = (...a) => { const r = spawnSync("node", [path.join(LIB, "bin", "meshal.mjs"), ...a], { cwd: dir, env, encoding: "utf8" }); return { code: r.status, out: r.stdout + r.stderr }; };
@@ -61,7 +61,7 @@ test("Codex: enable before the owner trusts the folder, then update finishes the
     const e = m("enable", "--target", "codex", "--profile", "minimal", "--version", "v1.2.0");
     assert.equal(e.code, 0, e.out);
     assert.match(e.out, /does not load this project's settings yet/);
-    fs.writeFileSync(path.join(home, "config.toml"), `[projects."${fs.realpathSync(dir)}"]\ntrust_level = "trusted"\n`); // the owner accepts "trust"
+    fs.writeFileSync(path.join(home, "config.toml"), `[projects.${JSON.stringify(fs.realpathSync(dir))}]\ntrust_level = "trusted"\n`); // the owner accepts "trust"
     const u = m("update", "--target", "codex", "--to", "v1.2.0");
     assert.equal(u.code, 0, u.out);
     assert.doesNotMatch(u.out, /already on/);

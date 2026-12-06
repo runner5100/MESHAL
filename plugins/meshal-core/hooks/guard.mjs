@@ -62,6 +62,14 @@ process.stdin.on("end", () => {
       if (/shell|execute|command/i.test(name)) block("Serena's shell tool bypasses the command checks; use the Bash tool instead.");
       process.exit(0); // Serena's symbol tools only read or edit files in the project, like Read/Edit
     }
+    if (svc === "github" && (name === "issue_read" || name === "pull_request_read")) {
+      // The GitHub server multiplexes these reads under method arguments.
+      const methods = name === "issue_read"
+        ? ["get", "get_comments", "get_sub_issues"]
+        : ["get", "get_diff", "get_files", "get_commits", "get_comments", "get_review_comments", "get_reviews"];
+      if (!methods.includes(input?.tool_input?.method)) ask(`"${name}" on github has an unrecognized method.`);
+      process.exit(0);
+    }
     const readOnly = /^(list|get|search|fetch|read|find|describe|show|retrieve|view|lookup|check|whoami|count|explain|resolve|query_docs|search_docs)(_|$)/i;
     if (!readOnly.test(name)) ask(`"${name}" on ${svc} may change data, deploy, or spend money.`);
     process.exit(0);
