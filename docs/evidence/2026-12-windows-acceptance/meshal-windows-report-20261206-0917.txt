@@ -1,0 +1,24 @@
+﻿MESHAL v1.3.0-dev - Windows acceptance report - 2026-12-06 09:23
+Windows: Microsoft Windows NT 10.0.26100.0  PowerShell: 5.1.26100.9711
+
+PASS  1. Tools installed (Node 22+, Git, Claude Code, Codex)
+PASS  2. Codex signed in with ChatGPT (not a paid API key)
+PASS  3. Library tests
+PASS  4. Practice project created
+PASS  5. meshal enable for Claude Code and Codex (published v1.2.0)
+PASS  6. Team readiness (meshal team doctor)
+PASS  7. Both models start from MESHAL on Windows (one word each)
+PASS  8. Real team run: plan, build, test, merge to a local branch
+
+Details:
+  node v24.15.0
+  git version 2.56.0.windows.4
+  claude 2.1.337 (Claude Code)
+  codex codex-cli 0.174.0
+  library tests: pass 36, fail 0, skipped 2
+  practice project: C:\Users\<user>\meshal-practice-20261206-0917
+  Codex asked to trust the practice folder: done in VS Code (docs step 4)
+  ✓ claude: installed (2.1.337 (Claude Code)) · signed in: unknown ; ✓ codex: installed (codex-cli 0.174.0) · signed in: yes ; ✓ test command: npm test
+  claude starts as: C:\Users\<user>\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe ; codex starts as: <node-dir>\node.exe C:\Users\<user>\AppData\Roaming\npm\node_modules\@openai\codex\bin\codex.js
+  claude=ok ; codex=ok
+  Engineering:  2/2 task(s) built and merged (100% by weight) ; Tested:       2/2 of the built tasks passed the project's tests ; Reviewed:     0/2 reviewed by the other agent (only sensitive, high-risk or complex work needs it) ; Decisions:    none pending ; Readiness:    ready for you to review and merge (deploying stays your decision)

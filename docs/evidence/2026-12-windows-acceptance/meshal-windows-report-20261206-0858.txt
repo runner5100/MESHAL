@@ -1,0 +1,26 @@
+﻿MESHAL v1.3.0-dev - Windows acceptance report - 2026-12-06 09:01
+Windows: Microsoft Windows NT 10.0.26100.0  PowerShell: 5.1.26100.9711
+
+PASS  1. Tools installed (Node 22+, Git, Claude Code, Codex)
+PASS  2. Codex signed in with ChatGPT (not a paid API key)
+FAIL  3. Library tests  ->  pass 34, fail 1: Codex apply_patch edits are journalled and flushed with agent=codex
+PASS  4. Practice project created
+PASS  5. meshal enable for Claude Code and Codex (published v1.2.0)
+PASS  6. Team readiness (meshal team doctor)
+FAIL  7. Both models start from MESHAL on Windows (one word each)  ->  (node:13448) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+claude=FAIL no output
+codex=FAIL The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.
+FAIL  8. Real team run: plan, build, test, merge to a local branch  ->  not all tasks finished. 06:01:44 Reviewed:     0/0 reviewed by the other agent (only sensitive, high-risk or complex work needs it) / 06:01:44 Decisions:    none pending / 06:01:44 Readiness:    not ready:  / 06:01:44 Review the team's work on branch meshal/integration-20261206-0601 (git diff master...meshal/integration-20261206-0601), then merge it yourself. 0 task(s) open: 0 blocked, 0 need the owner.
+
+Details:
+  node v24.15.0
+  git version 2.56.0.windows.4
+  claude 2.1.337 (Claude Code)
+  codex codex-cli 0.174.0
+  library tests: pass 34, fail 1, skipped 2
+  practice project: C:\Users\<user>\meshal-practice-20261206-0858
+  Codex asked to trust the practice folder: done in VS Code (docs step 4)
+  ✓ claude: installed (2.1.337 (Claude Code)) · signed in: unknown ; ✓ codex: installed (codex-cli 0.174.0) · signed in: yes ; ✓ test command: npm test
+  (node:13448) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated. ; (Use `node --trace-deprecation ...` to show where the warning was created) ; claude=FAIL no output ; codex=FAIL The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.
+  Engineering:  0/0 task(s) built and merged (0% by weight) ; Tested:       0/0 of the built tasks passed the project's tests ; Reviewed:     0/0 reviewed by the other agent (only sensitive, high-risk or complex work needs it) ; Decisions:    none pending ; Readiness:    not ready:
