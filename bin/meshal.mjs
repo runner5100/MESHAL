@@ -202,6 +202,8 @@ function targets(flags, { forEnable = false } = {}) {
 }
 function enable({ flags }) {
   const tg = targets(flags, { forEnable: true });
+  // the home folder is not a project: its .claude/ and .codex/ settings apply to every project on the machine
+  if (path.resolve(project()).toLowerCase() === path.resolve(os.homedir()).toLowerCase()) fail("this is your home folder, not a project. Its .claude and .codex settings apply to every project, so MESHAL is not enabled here. Open the project folder first (cd <project folder>), then run this again.");
   if (tg.claude) requireClaude();
   const all = tags();
   if (!all.length) fail("the library has no released version yet");

@@ -41,3 +41,12 @@ test("Codex: project-scoped, version-pinned enable, toggles, rollback/update and
     assert.equal(cfg(), 'approval_policy = "on-request"\n');
   } finally { fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("enable refuses the home folder (its .claude and .codex settings apply to every project)", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "meshal-home-only-"));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, MESHAL_SOURCE: LIB };
+  const r = spawnSync("node", [path.join(LIB, "bin", "meshal.mjs"), "enable", "--target", "codex", "--version", "v1.2.0"], { cwd: home, env, encoding: "utf8" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout + r.stderr, /home folder, not a project/);
+  assert.equal(fs.existsSync(path.join(home, ".codex", "config.toml")), false);
+});

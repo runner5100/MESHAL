@@ -78,7 +78,7 @@ powershell -ExecutionPolicy Bypass -File "$HOME\MESHAL\scripts\windows-acceptanc
    ```
 
    **المتوقع:** يذكر مهارات MESHAL (مثل `meshal-router`). قد يطلب إعادة تشغيل اللوحة مرة واحدة.
-3. **Codex:** افتح لوحة Codex. إن سألك عن الثقة بالمجلد (trust) فوافق. ثم افتح الطرفية داخل VS Code (Ctrl+\`) وشغّل:
+3. **Codex:** افتح لوحة Codex. إن سألك عن الثقة بالمجلد (trust) فوافق. ثم افتح الطرفية **داخل VS Code** (Ctrl+\`)، فهي تفتح في مجلد التدريب نفسه. إن استخدمت نافذة PowerShell منفصلة فانتقل أولًا إلى مجلد التدريب بالأمر `cd` والمسار الذي طبعه الاختبار. ثم شغّل:
 
    ```powershell
    node "$HOME\MESHAL\bin\meshal.mjs" enable --target codex --profile minimal --version v1.2.0
@@ -110,6 +110,7 @@ powershell -ExecutionPolicy Bypass -File "$HOME\MESHAL\scripts\windows-acceptanc
 | فشل الخطوة 2 | شغّل `codex login` واختر Sign in with ChatGPT |
 | فشل الخطوة 3 | لا تحاول الإصلاح. أرسل التقرير، ففيه أسماء الاختبارات التي فشلت |
 | فشل الخطوة 5 وفيها كلمة trust | افتح المجلد في VS Code، ووافق على الثقة في لوحة Codex، ثم أعد الاختبار |
+| `this is your home folder, not a project` | أنت في مجلدك الشخصي لا في مشروع. انتقل إلى مجلد المشروع بالأمر `cd` ثم أعد الأمر |
 | فشل الخطوة 7 أو 8 | أرسل التقرير. تحقق أيضًا من حدود استخدامك (`/usage` في Claude، و`/status` في Codex) |
 
 ## التنظيف (اختياري، بعد إرسال النتيجة)
