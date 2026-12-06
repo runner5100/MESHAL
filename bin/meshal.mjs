@@ -269,7 +269,7 @@ function codexToggle(on, names) {
 function codexMove(version, label) {
   const st = CX.state(project());
   // same version but the install waited for Codex's trust: finish it now
-  if (st.version === version && st.installed === false) {
+  if (st.version === version && st.installed !== true) { // also settings written before this flag existed
     const r = CX.apply(project(), { source: SOURCE, version, plugins: st.plugins, off: st.off || [], say });
     if (r.installed) say(`✓ Codex: ${st.plugins.length} MESHAL plugins installed (${version}). Restart Codex in this project to load them.`);
     return;
