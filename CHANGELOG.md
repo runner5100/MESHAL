@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.3.0-dev (after the untagged v1.3.0 commit; real Claude and Codex runs)
+
+- meshal-team 1.0.1, fixes found by real runs (each with a test):
+  - Codex token counts no longer double-count cached input and reasoning.
+  - Parallel tasks needing the same fix share one prerequisite task; a task is never its own prerequisite.
+  - Workers see every planner assumption and the questions already with the owner. A worker's question is recorded and the task continues once with a labelled, reversible default.
+  - Claude's real usage-limit message ("You've hit your 5-hour limit · resets …") is recognised; the cooldown ends at the stated reset time; planning falls back to the other agent.
+  - A read-only reviewer that cannot run a command marks the criterion `met: null` (noted as missing evidence) instead of failing it; the gate runs the tests itself.
+- First real comparison (Claude alone, Codex alone, both): `docs/TEAM.md`.
+
 ## v1.3.0 (2026-12-05)
 
 Claude Code and OpenAI Codex as one development team. All 32 earlier plugins are kept; one new plugin (meshal-team), 33 in total.

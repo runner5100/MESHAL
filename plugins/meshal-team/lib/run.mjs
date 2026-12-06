@@ -98,9 +98,10 @@ function reviewPrompt(task, diff) {
     task.accept?.length ? `Acceptance criteria:\n${task.accept.map((a) => `- ${a}`).join("\n")}` : "",
     `Check: correctness and logic, security and data protection, performance, scalability, maintainability, UX and accessibility (for UI), fit to the requirements, test quality, duplication, complexity. You may read any file in this directory. Do not edit anything.`,
     `Report only problems you can point to in the code, with evidence. Do not give scores.`,
+    `You review read-only, so commands that write (test runners, coverage, builds) may fail here. The quality gate runs the project's tests, lint, types and build itself, so never mark a criterion unmet only because you could not run something: judge from the code, and when a criterion can only be checked by running it, set "met": null and say so in the evidence.`,
     `Diff against the integration branch:\n${diff}`,
     `Reply with one JSON object only:
-{"findings": [{"file": "path", "line": 0, "severity": "critical|high|medium|low", "category": "code|security|performance|maintainability|design|docs|tests|requirements", "issue": "...", "evidence": "the code or behaviour that shows it", "fix": "..."}], "accept": [{"criterion": "...", "met": true, "evidence": "..."}]}`,
+{"findings": [{"file": "path", "line": 0, "severity": "critical|high|medium|low", "category": "code|security|performance|maintainability|design|docs|tests|requirements", "issue": "...", "evidence": "the code or behaviour that shows it", "fix": "..."}], "accept": [{"criterion": "...", "met": true, "evidence": "..."}]}  (met: true, false, or null when only running it could tell)`,
   ].filter(Boolean).join("\n\n");
 }
 function planPrompt(root, goal, open, scanned) {

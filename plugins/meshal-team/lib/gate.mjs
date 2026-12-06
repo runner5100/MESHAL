@@ -134,7 +134,8 @@ export function evaluate({ cwd, base, task = {}, cfg, review = null, checks: pre
   const mustFix = findings.filter((f) => f.severity === "critical" || f.severity === "high").length;
   const ok = !blockers.length && !mustFix && score !== null && score >= target;
   const status = !ok ? "fail" : testsOk && designOk ? "done" : "done-untested";
-  const missing = [!checks.test && "no automated tests", task.kind === "ui" && !checks.design && "no visual/design check (set quality.checks.design)"].filter(Boolean);
+  const missing = [!checks.test && "no automated tests", task.kind === "ui" && !checks.design && "no visual/design check (set quality.checks.design)",
+    ...(review?.accept || []).filter((a) => a.met === null).map((a) => `reviewer could only check by running it: ${String(a.criterion).slice(0, 120)}`)].filter(Boolean);
   return { status, score, target, mustFix, measured: Object.fromEntries(measured.map((c) => [c, cat[c]])), notMeasured, blockers, findings, checks, missing };
 }
 

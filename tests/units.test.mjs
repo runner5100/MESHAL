@@ -110,3 +110,11 @@ test("prerequisites never form a cycle: a task is not reused as its own prerequi
   const after = dependentsOf(all, "p");
   assert.equal(sameWork(all.filter((t) => t.prereq && !after.has(t.id)), { title: "Fix npm test discovery" }), null);
 });
+
+test("gate: a criterion the read-only reviewer could not run (met: null) is noted, not a blocker (real run, 2026-12-06)", (t) => {
+  const p = project("gnull");
+  const g = G.evaluate({ cwd: p.dir, base: "HEAD", task: { id: "T", title: "x", kind: "feature", accept: ["npm test passes"] }, cfg: DEFAULTS,
+    review: { agent: "claude", findings: [], accept: [{ criterion: "npm test passes", met: null, evidence: "could not run npm test read-only" }] }, checks: {} });
+  assert.equal(g.blockers.length, 0);
+  assert.ok(g.missing.some((m) => /could only check by running it/.test(m)));
+});
