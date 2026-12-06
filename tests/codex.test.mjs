@@ -50,3 +50,23 @@ test("enable refuses the home folder (its .claude and .codex settings apply to e
   assert.match(r.stdout + r.stderr, /home folder, not a project/);
   assert.equal(fs.existsSync(path.join(home, ".codex", "config.toml")), false);
 });
+
+test("Codex: enable before the owner trusts the folder, then update finishes the install", { skip: !hasCodex || !hasTag ? "codex CLI or library tags missing" : false, timeout: 600000 }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "meshal-cx-trust-"));
+  const home = fs.mkdtempSync(path.join(os.homedir(), ".meshal-cx-home-"));
+  try {
+    spawnSync("git", ["init", "-q"], { cwd: dir }); spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "i"], { cwd: dir });
+    const env = { ...process.env, CODEX_HOME: home, MESHAL_SOURCE: LIB };
+    const m = (...a) => { const r = spawnSync("node", [path.join(LIB, "bin", "meshal.mjs"), ...a], { cwd: dir, env, encoding: "utf8" }); return { code: r.status, out: r.stdout + r.stderr }; };
+    const e = m("enable", "--target", "codex", "--profile", "minimal", "--version", "v1.2.0");
+    assert.equal(e.code, 0, e.out);
+    assert.match(e.out, /does not load this project's settings yet/);
+    fs.writeFileSync(path.join(home, "config.toml"), `[projects."${fs.realpathSync(dir)}"]\ntrust_level = "trusted"\n`); // the owner accepts "trust"
+    const u = m("update", "--target", "codex");
+    assert.equal(u.code, 0, u.out);
+    assert.doesNotMatch(u.out, /already on/);
+    assert.match(u.out, /installed/);
+    assert.match(spawnSync("codex", ["plugin", "list"], { cwd: dir, env, encoding: "utf8" }).stdout, /meshal-core@meshal\s+installed, enabled/);
+    assert.match(m("update", "--target", "codex").out, /already on v1\.2\.0/);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

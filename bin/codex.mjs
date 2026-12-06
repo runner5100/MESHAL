@@ -68,12 +68,14 @@ export function apply(project, { source, version, plugins, off = [], remember = 
   const out = `${r.stdout}${r.stderr}`.split("\n").filter((l) => !/^WARNING|^\s+\d+: |Stack backtrace/.test(l)).join("\n").trim();
   if (r.status !== 0) {
     if (/not .*configured|No plugin marketplaces in scope|not found/i.test(out)) {
-      say("  ! Codex does not load this project's settings yet: open Codex once in this folder and accept \"trust this project\", then run: meshal update --target codex");
+      say("  ! Codex does not load this project's settings yet: open Codex in this folder (the Codex panel in VS Code, or codex in a terminal) and accept \"trust this project\", then run: meshal update --target codex");
+      writeState(project, { ...readState(project), installed: false });
       return { ok: true, installed: false, trust: false };
     }
     fs.writeFileSync(f, backup); // undo: leave the file as it was
     throw new Error(`codex plugin marketplace upgrade failed; .codex/config.toml restored.\n${out}`);
   }
+  writeState(project, { ...readState(project), installed: true });
   return { ok: true, installed: true };
 }
 
