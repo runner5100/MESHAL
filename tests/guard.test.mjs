@@ -64,3 +64,20 @@ test("emergency stop blocks commands, edits and services in every worktree, for 
   fs.rmSync(path.join(p.dir, ".git", "meshal-stop"));
   assert.equal(hook(GUARD, { ...bash("ls"), cwd: p.dir }, { cwd: p.dir, home: p.home }).code, 0);
 });
+test("GitHub MCP allows documented read methods and keeps other operations behind the guard", () => {
+  const p = project("github-mcp");
+  for (const [name, method, allowed] of [
+    ["list_issues", undefined, true],
+    ["issue_read", "get", true], ["issue_read", "get_comments", true], ["issue_read", "get_sub_issues", true],
+    ["pull_request_read", "get", true], ["pull_request_read", "get_diff", true], ["pull_request_read", "get_reviews", true],
+    ["issue_read", "unknown", false], ["pull_request_read", undefined, false],
+    ["issue_write", "create", false], ["add_issue_comment", undefined, false], ["merge_pull_request", undefined, false],
+  ]) {
+    const payload = { tool_name: `mcp__meshal-github__${name}`, tool_input: method ? { method } : {}, cwd: p.dir };
+    for (const [clientFields, denied] of [[{}, "ask"], [{ turn_id: "fixture" }, "deny"]]) {
+      const result = hook(GUARD, { ...payload, ...clientFields }, { cwd: p.dir, home: p.home });
+      assert.equal(result.code, 0, name);
+      assert.equal(result.json?.hookSpecificOutput?.permissionDecision, allowed ? undefined : denied, `${name}:${method}`);
+    }
+  }
+});
