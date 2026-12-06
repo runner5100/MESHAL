@@ -170,3 +170,17 @@ test("a worker's owner question: recorded, one pushback with a reversible defaul
   assert.ok(asked.some((x) => /payment provider API key/.test(x)), asked.join("\n"));
   assert.equal(asked.filter((x) => /API key/.test(x)).length, 1); // not recorded twice
 });
+
+test("Claude's real 5-hour-limit message: recognised, cooldown until the stated reset, Codex plans and builds instead (real run, 2026-12-05)", () => {
+  const p = teamProject("claudelimit");
+  const r = p.team(["start", "Build modules"], "claude-limit");
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /planning with codex/, r.out);
+  const calls = p.calls();
+  assert.ok(calls.some((c) => c.agent === "codex" && c.role === "plan"));
+  assert.ok(!calls.some((c) => c.agent === "claude" && c.role === "build"), "no retries against a limit");
+  const rt = JSON.parse(fs.readFileSync(path.join(p.dir, ".git", "meshal-team", "state.json"), "utf8"));
+  const until = new Date(rt.cooldown.claude);
+  assert.equal(`${until.getUTCHours()}:${until.getUTCMinutes()}`, "21:10");
+  assert.ok(p.tasks().filter((t) => t.status === "done" || t.status === "done-untested").length >= 1, r.out);
+});

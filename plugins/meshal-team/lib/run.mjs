@@ -205,7 +205,7 @@ async function exec(C, agent, job, role, task) {
   B.record(C.root, C.sid, { type: "job", role, task: task?.id || null, taskKind: task?.kind || null, agent, ok: res.ok, exitCode: res.exitCode, timedOut: res.timedOut,
     limitHit: res.limitHit, authFailed: res.authFailed, usage: res.usage, costUsd: res.costUsd, costKind: res.costKind, model: res.model, durationMs: res.durationMs, error: res.error ? String(res.error).slice(0, 300) : null });
   if (res.limitHit || res.authFailed) {
-    const until = new Date(Date.now() + (res.authFailed ? 24 * 60 : C.cfg.budgets.limitCooldownMinutes) * 60000).toISOString();
+    const until = (!res.authFailed && res.resetAt) || new Date(Date.now() + (res.authFailed ? 24 * 60 : C.cfg.budgets.limitCooldownMinutes) * 60000).toISOString();
     B.setRuntime(C.root, { cooldown: { ...B.runtime(C.root).cooldown, [agent]: until } });
     C.avail[agent] = { ok: false, why: res.authFailed ? "sign-in failed" : `usage limit reached, retry after ${until}` };
     C.log(`⚠ ${agent}: ${res.authFailed ? "sign-in problem" : "usage limit reached"}; paused for it until ${until}`);
@@ -238,7 +238,13 @@ export async function plan(C, goal) {
   const open = B.tasks(root).filter((t) => B.OPEN.includes(t.status));
   C.log(`planning with ${planner}: ${goal}`);
   M.append(root, C.sid, { type: "project", key: "goal", text: String(goal).slice(0, 500) });
-  const res = await exec(C, planner, { cwd: root, access: "read", prompt: planPrompt(root, goal, open, scan(root)) }, "plan", null);
+  const prompt = planPrompt(root, goal, open, scan(root));
+  let res = await exec(C, planner, { cwd: root, access: "read", prompt }, "plan", null);
+  const backup = (!res.ok || !Array.isArray(res.json?.tasks)) && otherAgent(C, planner);
+  if (backup) { // Recovery covers planning too: a usage limit or failure on one side hands the plan to the other
+    C.log(`plan by ${planner} failed (${String(res.error || "no task list in the reply").slice(0, 160)}); planning with ${backup}`);
+    res = await exec(C, backup, { cwd: root, access: "read", prompt }, "plan", null);
+  }
   const j = res.json;
   if (!res.ok || !Array.isArray(j?.tasks)) { C.log(`plan failed (${res.error || "no task list in the reply"}); continuing with existing tasks`); return; }
   const ids = {};

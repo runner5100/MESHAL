@@ -26,6 +26,10 @@ export async function main(agent) {
   const rec = { agent, role, task, worker: process.env.MESHAL_WORKER, args: a.filter((x) => x !== prompt), start: t0, end: Date.now(), fix: /Fix these verified problems/.test(prompt), recovery: /stopped mid-task/.test(prompt) };
   fs.appendFileSync(path.join(process.env.FAKE_STATE, "calls.jsonl"), JSON.stringify(rec) + "\n");
 
+  if (scenario === "claude-limit" && agent === "claude") { // the exact message a real Claude Code run returned on 2026-12-05
+    console.log(JSON.stringify({ type: "result", subtype: "success", is_error: true, result: "You've hit your 5-hour limit · resets 9:10pm (UTC)", usage: { input_tokens: 0, output_tokens: 0 }, total_cost_usd: 0 }));
+    process.exit(1);
+  }
   if (scenario === "codex-limit" && agent === "codex") {
     console.log(JSON.stringify({ type: "thread.started", thread_id: "x" }));
     console.log(JSON.stringify({ type: "turn.failed", error: { message: "You've hit your usage limit. Try again later." } }));

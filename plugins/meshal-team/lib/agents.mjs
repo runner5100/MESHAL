@@ -11,7 +11,19 @@ import { spawn, spawnSync } from "node:child_process";
 
 export const AGENTS = ["claude", "codex"];
 const BIN = { claude: process.env.MESHAL_CLAUDE_BIN || "claude", codex: process.env.MESHAL_CODEX_BIN || "codex" };
-const LIMIT_RX = /usage limit|rate[ -]?limit|limit (reached|exceeded|will reset)|hit your (usage )?limit|quota|too many requests|\b429\b|credit balance|out of credits|insufficient[_ ]quota/i;
+// "resets 9:10pm (UTC)" / "resets at 21:10 UTC" -> the next such moment, so the cooldown ends when the plan resets.
+// Only times stated in UTC are trusted; anything else falls back to the configured cooldown.
+export function resetAt(text, now = new Date()) {
+  const m = /resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(?UTC\)?/i.exec(String(text || ""));
+  if (!m) return null;
+  let h = Number(m[1]) % 12, min = Number(m[2] || 0);
+  if (!m[3]) h = Number(m[1]); else if (m[3].toLowerCase() === "pm") h += 12;
+  if (h > 23 || min > 59) return null;
+  const t = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), h, min));
+  if (t <= now) t.setUTCDate(t.getUTCDate() + 1);
+  return t.toISOString();
+}
+const LIMIT_RX = /usage limit|rate[ -]?limit|limit (reached|exceeded|will reset)|hit your [\w -]{0,20}limit|(5-hour|weekly|daily|session) limit|quota|too many requests|\b429\b|credit balance|out of credits|insufficient[_ ]quota/i;
 const AUTH_RX = /not logged in|please (log|sign) ?in|unauthori[sz]ed|\b401\b|invalid api key|authentication (failed|required)|login required/i;
 
 export function installed(agent) {
@@ -75,7 +87,7 @@ export function run(agent, job, cfg, { onSpawn } = {}) {
       const blob = `${res.text || ""}\n${res.error || ""}\n${stderr.slice(-4000)}`;
       const limitHit = !res.ok && LIMIT_RX.test(blob);
       const authFailed = !res.ok && AUTH_RX.test(blob);
-      resolve({ agent, ok: res.ok && code === 0 && !timedOut, exitCode: code, timedOut, limitHit, authFailed, text: res.text || "", json: extractJson(res.text),
+      resolve({ agent, ok: res.ok && code === 0 && !timedOut, exitCode: code, timedOut, limitHit, resetAt: limitHit ? resetAt(blob) : null, authFailed, text: res.text || "", json: extractJson(res.text),
         usage: res.usage, costUsd: res.costUsd ?? null, costKind: res.costUsd != null ? "estimate-reported-by-claude-code" : "not-reported",
         model: res.model || job.model || null, durationMs: Date.now() - started, error: res.ok ? null : (res.error || stderr.slice(-1500) || `exit ${code}`) });
     };
