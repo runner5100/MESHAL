@@ -176,4 +176,8 @@ test("Windows: npm .cmd shims are started through node directly (no shell); .exe
   assert.equal(cx.shell, undefined);
   assert.deepEqual(resolveBin("claude", opt), { cmd: "C:\\Users\\o\\.local\\bin\\claude.exe", pre: [] });
   assert.deepEqual(resolveBin("codex", { platform: "linux" }), { cmd: "codex", pre: [] });
+  // the test fixtures' own Windows shims (path without extension, "%~dp0\" form)
+  const fx = { "C:\\m\\tests\\fixtures\\fake-claude.cmd": '@ECHO off\r\nnode "%~dp0\\fake-claude.mjs" %*\r\n' };
+  const f = resolveBin("C:\\m\\tests\\fixtures\\fake-claude", { platform: "win32", env: { PATHEXT: ".EXE;.CMD" }, exists: (x) => x in fx, read: (x) => fx[x] });
+  assert.deepEqual(f.pre, ["C:\\m\\tests\\fixtures\\fake-claude.mjs"]);
 });

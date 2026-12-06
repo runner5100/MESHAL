@@ -8,7 +8,15 @@
   - Workers see every planner assumption and the questions already with the owner. A worker's question is recorded and the task continues once with a labelled, reversible default.
   - Claude's real usage-limit message ("You've hit your 5-hour limit · resets …") is recognised; the cooldown ends at the stated reset time; planning falls back to the other agent.
   - A read-only reviewer that cannot run a command marks the criterion `met: null` (noted as missing evidence) instead of failing it; the gate runs the tests itself.
-- First real comparison (Claude alone, Codex alone, both): `docs/TEAM.md`.
+- First real comparison (Claude alone, Codex alone, both): `docs/TEAM.md`; evidence kept in `docs/evidence/2026-12-team-comparison/` (sanitized).
+- meshal-team 1.1.0, pilot adoption phase:
+  - Automatic modes per task: Single Agent, Agent + Reviewer (sensitive, high-risk or complex), Parallel Team, Deep Collaboration (critical, or complex and sensitive), Automatic Fallback. Cross review is no longer applied to every task.
+  - The router learns per agent, task kind and size (falls back to kind, then all); no fixed preference.
+  - Gate: an unverified criterion (`met: null`) is never counted as passed; sensitive work (money, security, auth, data) is `done` only when an independent review confirms each criterion.
+  - `meshal progress`: five separate measures (Engineering, Tested, Reviewed, Decisions, Readiness).
+  - Resume: a task merged just before a crash is recovered from git on the next `meshal start`.
+  - Windows: CLIs installed as npm `.cmd` shims start without a shell; prompts go through stdin (no command-line length limit); `taskkill /T` stops process trees.
+  - Windows acceptance test for the owner: `docs/WINDOWS-ACCEPTANCE.md` and `scripts/windows-acceptance.ps1`.
 
 ## v1.3.0 (2026-12-05)
 

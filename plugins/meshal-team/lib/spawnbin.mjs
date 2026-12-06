@@ -19,7 +19,8 @@ export function resolveBin(bin, { platform = process.platform, env = process.env
       if (!exists(f)) continue;
       const e = p.extname(f).toLowerCase();
       if (e === ".cmd" || e === ".bat") {
-        const m = /"%(?:~?dp0|dp0)%\\?([^"]+?\.(?:c|m)?js)"/i.exec(read(f)); // npm cmd-shim: "%dp0%\node_modules\...\cli.js" %*
+        // npm cmd-shim: "%dp0%\node_modules\...\cli.js" %*   (older shims and hand-made ones: "%~dp0\cli.js")
+        const m = /"%(?:~dp0|dp0%)\\?([^"]+?\.(?:c|m)?js)"/i.exec(read(f));
         if (m) return { cmd: process.execPath, pre: [p.join(p.dirname(f), m[1])] };
         return { cmd: f, pre: [], shell: true }; // unknown shim: last resort
       }
