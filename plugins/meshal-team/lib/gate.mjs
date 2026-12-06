@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { M } from "./config.mjs";
+import { M, sensitive } from "./config.mjs";
 import { git } from "./board.mjs";
 import { scan } from "./scan.mjs";
 
@@ -74,6 +74,13 @@ export function codeSecrets({ file, text }) {
   return [...new Set(why)];
 }
 
+const norm = (x) => String(x || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// Reviewers restate criteria in their own words: most words in common counts as the same criterion.
+function similar(a, b) {
+  const A = new Set(norm(a).split(" ").filter((w) => w.length > 2)), Bw = norm(b).split(" ").filter((w) => w.length > 2);
+  return Bw.length > 0 && Bw.filter((w) => A.has(w)).length / Bw.length >= 0.6;
+}
+
 /**
  * Evaluate a change. `review` is the other agent's parsed report: { findings: [...], accept: [{criterion, met, evidence}] }.
  * Returns { status: "done" | "done-untested" | "fail", score, target, measured, notMeasured, blockers, findings, checks }.
@@ -133,10 +140,19 @@ export function evaluate({ cwd, base, task = {}, cfg, review = null, checks: pre
   // critical and high findings must be fixed whatever the score: a high average must not hide one serious problem
   const mustFix = findings.filter((f) => f.severity === "critical" || f.severity === "high").length;
   const ok = !blockers.length && !mustFix && score !== null && score >= target;
-  const status = !ok ? "fail" : testsOk && designOk ? "done" : "done-untested";
+  // Unverified is never "passed": a criterion the reviewer could only check by running it stays open, and sensitive
+  // work (money, security, access, data) needs an independent review that confirms every acceptance criterion.
+  const sens = sensitive(task);
+  const unrun = (review?.accept || []).filter((a) => a.met === null);
+  const confirmed = new Set((review?.accept || []).filter((a) => a.met === true).map((a) => norm(a.criterion)));
+  const unconfirmed = review ? (task.accept || []).filter((c) => !confirmed.has(norm(c)) && !(review.accept || []).some((a) => a.met === true && similar(a.criterion, c))) : [];
+  const verified = !unrun.length && (!sens || (!!review && !unconfirmed.length));
+  const status = !ok ? "fail" : testsOk && designOk && verified ? "done" : "done-untested";
   const missing = [!checks.test && "no automated tests", task.kind === "ui" && !checks.design && "no visual/design check (set quality.checks.design)",
-    ...(review?.accept || []).filter((a) => a.met === null).map((a) => `reviewer could only check by running it: ${String(a.criterion).slice(0, 120)}`)].filter(Boolean);
-  return { status, score, target, mustFix, measured: Object.fromEntries(measured.map((c) => [c, cat[c]])), notMeasured, blockers, findings, checks, missing };
+    sens && !review && "sensitive work (money, security, access or data) without an independent review",
+    ...(sens ? unconfirmed.map((c) => `not confirmed by the review: ${String(c).slice(0, 120)}`) : []),
+    ...unrun.map((a) => `reviewer could only check by running it: ${String(a.criterion).slice(0, 120)}`)].filter(Boolean);
+  return { status, score, target, mustFix, sensitive: sens, tested: testsOk, reviewed: !!review, measured: Object.fromEntries(measured.map((c) => [c, cat[c]])), notMeasured, blockers, findings, checks, missing };
 }
 
 export function format(g) {

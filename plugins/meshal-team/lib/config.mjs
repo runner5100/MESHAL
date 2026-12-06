@@ -34,9 +34,21 @@ export const MODES = {
   balanced:    { parallel: 2, crossReview: "high",     maxReviewRounds: 2, maxFixAttempts: 3, council: false, explore: true },
   performance: { parallel: 3, crossReview: "high",     maxReviewRounds: 1, maxFixAttempts: 3, council: false, explore: true },
   "max-quality": { parallel: 2, crossReview: "all",    maxReviewRounds: 3, maxFixAttempts: 3, council: true,  explore: true },
-  adaptive:    { parallel: 2, crossReview: "normal",   maxReviewRounds: 2, maxFixAttempts: 3, council: true,  explore: true },
+  adaptive:    { parallel: 2, crossReview: "high",   maxReviewRounds: 2, maxFixAttempts: 3, council: true,  explore: true },
 };
 export const RISK_ORDER = ["low", "normal", "high", "critical"];
+
+// Sensitive work (money, security, access, personal data): always independently reviewed when a second agent is
+// available, and never accepted as "done" on unverified criteria. Detected from the task, not trusted to the plan alone.
+const SENSITIVE_RX = /\b(pay(ment)?s?|price|pricing|money|monetary|discount|coupon|tax(es)?|vat|invoice|billing|refund|checkout|wallet|currency|balance|auth\w*|login|password|passcode|token|secret|credential|permission|role|session|encrypt\w*|security|personal data|pii|gdpr)\b|دفع|سعر|أسعار|خصم|ضريب|فاتور|مال|رصيد|كلمة المرور|صلاحي|تشفير|بيانات شخصية/i;
+export function sensitive(task = {}) {
+  return ["high", "critical"].includes(task.risk) || task.kind === "security" || SENSITIVE_RX.test(`${task.title || ""} ${(task.accept || []).join(" ")}`);
+}
+// Size of a task, for routing and learning: simple, medium or complex.
+export function complexity(task = {}) {
+  const w = Number(task.weight) || 1, files = (task.files || []).filter((f) => f !== ".none").length;
+  return w >= 3 || files >= 5 || task.kind === "architecture" ? "complex" : w <= 1 && files <= 2 ? "simple" : "medium";
+}
 
 export const DEFAULTS = {
   mode: "adaptive", // Quality First Adaptive

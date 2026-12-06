@@ -124,3 +124,44 @@ export function setRuntime(root, patch) {
   return next;
 }
 export const stopFile = (root) => path.join(commonDir(root) || runtimeDir(root), "meshal-stop");
+
+// Progress in five separate measures, from the task board only (no estimates):
+//   engineering   tasks built and merged into the integration branch
+//   tested        of those, the project's tests ran and passed in the quality gate
+//   reviewed      of those, the other agent's review covered the final version
+//   decisions     business decisions waiting for the owner
+//   readiness     ready for the owner to review and merge only when all of the above hold; deploying stays the owner's call
+export function report(root) {
+  const all = tasks(root);
+  // a question for the owner is a decision; a build task waiting on that answer stays unfinished engineering
+  const isDecision = (t) => t.status === "needs-owner" && (/^Owner decision: /.test(t.title) || (t.files || []).join() === ".none");
+  const owner = all.filter(isDecision);
+  const eng = all.filter((t) => !isDecision(t));
+  const built = eng.filter((t) => t.status === "done" || t.status === "done-untested");
+  const tested = built.filter((t) => t.tested ?? t.status === "done");
+  const reviewed = built.filter((t) => t.reviewed);
+  const sensOpen = built.filter((t) => t.sensitive && t.status !== "done");
+  const blocked = eng.filter((t) => t.status === "blocked");
+  const w = (l) => l.reduce((s, t) => s + (Number(t.weight) || 1), 0);
+  const why = [];
+  const waiting = eng.filter((t) => t.status === "needs-owner").length;
+  if (built.length < eng.length) why.push(`${eng.length - built.length} engineering task(s) not finished${blocked.length ? ` (${blocked.length} blocked)` : ""}${waiting ? ` (${waiting} waiting for your answer)` : ""}`);
+  if (tested.length < built.length) why.push(`${built.length - tested.length} finished task(s) without passing tests`);
+  if (sensOpen.length) why.push(`${sensOpen.length} sensitive task(s) (money, security, access, data) not fully verified: ${sensOpen.map((t) => t.id).join(", ")}`);
+  if (owner.length) why.push(`${owner.length} business decision(s) waiting for you`);
+  return {
+    engineering: { done: built.length, total: eng.length, pct: w(eng) ? Math.round((100 * w(built)) / w(eng)) : 0 },
+    tested: { n: tested.length, of: built.length }, reviewed: { n: reviewed.length, of: built.length },
+    decisions: owner.map((t) => ({ id: t.id, title: t.title.replace(/^Owner decision: /, "") })),
+    blocked: blocked.map((t) => t.id), ready: eng.length > 0 && !why.length, why,
+  };
+}
+export function formatReport(r) {
+  return [
+    `Engineering:  ${r.engineering.done}/${r.engineering.total} task(s) built and merged (${r.engineering.pct}% by weight)`,
+    `Tested:       ${r.tested.n}/${r.tested.of} of the built tasks passed the project's tests`,
+    `Reviewed:     ${r.reviewed.n}/${r.reviewed.of} reviewed by the other agent (only sensitive, high-risk or complex work needs it)`,
+    `Decisions:    ${r.decisions.length ? `${r.decisions.length} waiting for you: ${r.decisions.slice(0, 4).map((d) => d.id).join(", ")}${r.decisions.length > 4 ? " …" : ""}` : "none pending"}`,
+    `Readiness:    ${r.ready ? "ready for you to review and merge (deploying stays your decision)" : `not ready: ${r.why.join("; ")}`}`,
+  ];
+}

@@ -39,7 +39,7 @@ export async function main(agent) {
   let text = "";
   if (role === "plan") {
     text = "Plan:\n```json\n" + JSON.stringify({ tasks: [
-      { key: "a", title: "Module A", kind: "feature", risk: "normal", weight: 2, files: ["src/a.js"], deps: [], accept: ["A exports ok"], core: true },
+      { key: "a", title: "Module A", kind: "feature", risk: "high", weight: 2, files: ["src/a.js"], deps: [], accept: ["A exports ok"], core: true },
       { key: "b", title: "Module B", kind: "feature", risk: "normal", weight: 2, files: ["src/b.js"], deps: [], accept: ["B exports ok"], core: true },
       { key: "c", title: "Module C uses A", kind: "feature", risk: "low", weight: 1, files: ["src/c.js"], deps: ["a"], accept: ["C exports ok"], core: true },
     ], questions: ["Which payment provider should we use?"] }) + "\n```";

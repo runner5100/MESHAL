@@ -34,9 +34,10 @@ for (const mode of modes) {
     avgFinalScore: (() => { const last = new Map(); for (const g of gates) last.set(g.task, g.score); const v = [...last.values()].filter((x) => typeof x === "number"); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; })(),
     tokens: { claude: jobs.filter((j) => j.agent === "claude").reduce((s, j) => s + (j.usage?.input || 0) + (j.usage?.output || 0), 0), codex: jobs.filter((j) => j.agent === "codex").reduce((s, j) => s + (j.usage?.input || 0) + (j.usage?.output || 0), 0) },
     claudeListPriceEstimateUsd: +jobs.reduce((s, j) => s + (j.costUsd || 0), 0).toFixed(2),
-    ownerQuestions: (st.match(/needs your decision\s+(\d+)/) || [])[1] || 0,
+    ownerQuestions: Number((st.match(/Decisions:\s+(\d+)/) || [])[1] || 0),
     limitHits: jobs.filter((j) => j.limitHit).length,
-    progress: (st.match(/Progress: (.+)/) || [])[1] || null,
+    engineering: (st.match(/Engineering:\s+(.+)/) || [])[1] || null, tested: (st.match(/Tested:\s+(.+)/) || [])[1] || null,
+    reviewed: (st.match(/Reviewed:\s+(.+)/) || [])[1] || null, readiness: (st.match(/Readiness:\s+(.+)/) || [])[1] || null,
   });
 }
 const file = `bench-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.json`;

@@ -188,6 +188,7 @@ async function loop(C) {
         const load = {}; for (const r of running.values()) load[r.agent] = (load[r.agent] || 0) + 1;
         const pick = R.choose(t, cfg, { table, avail: C.avail, load });
         if (!pick) break;
+        pick.parallel = Object.keys(load).some((a) => a !== pick.agent); // both agents busy on independent tasks
         const p = runTask(C, t, pick).catch((e) => { C.log(`✗ ${t.id} crashed: ${e.message}`); B.update(root, C.sid, t.id, { status: "blocked", blocked: `coordinator error: ${e.message}` }); });
         running.set(t.id, { task: t, agent: pick.agent, p: p.finally(() => running.delete(t.id)) });
       }
@@ -278,7 +279,7 @@ async function runTask(C, task, pick) {
   const builder = pick.agent;
   const collab = R.collaboration(task, cfg, C.avail, builder);
   B.update(root, sid, task.id, { status: "doing", owner: builder, collab: collab.mode });
-  C.log(`▶ ${task.id} "${task.title}" → ${builder} · ${collab.mode}${collab.reviewer ? ` (review: ${collab.reviewer})` : ""} · ${pick.reasons.join("; ")}`);
+  C.log(`▶ ${task.id} "${task.title}" → ${builder} · ${collab.mode}${collab.reviewer ? ` (review: ${collab.reviewer})` : ""}${pick.parallel ? " · parallel team" : ""} · ${collab.size}${collab.sensitive ? ", sensitive" : ""} · ${pick.reasons.join("; ")}`);
   const wt = addWorktree(root, path.join(wtBase(root), task.id), `meshal/task-${task.id}`, C.integration.branch);
   // A resumed task (after a prerequisite, a limit or a stop) first takes in what the team merged since.
   commitAll(wt, `${task.id}: work in progress`);
@@ -296,7 +297,7 @@ async function runTask(C, task, pick) {
     if (res.limitHit || res.authFailed || res.timedOut) {
       const other = otherAgent(C, agent);
       commitAll(wt, `${task.id}: partial work by ${agent} (${res.timedOut ? "timed out" : "stopped"})`);
-      if (other && !C.halt) { recovery = { from: agent, why: res.timedOut ? "time limit" : res.limitHit ? "usage limit" : "sign-in problem", text: res.text }; C.log(`  ↪ ${task.id}: ${agent} stopped (${recovery.why}); ${other} continues from its work`); agent = other; attempts--; if (res.timedOut) attempts++; continue; }
+      if (other && !C.halt) { recovery = { from: agent, why: res.timedOut ? "time limit" : res.limitHit ? "usage limit" : "sign-in problem", text: res.text }; C.log(`  ↪ ${task.id}: automatic fallback: ${agent} stopped (${recovery.why}); ${other} continues from its work`); agent = other; attempts--; if (res.timedOut) attempts++; continue; }
       B.update(root, sid, task.id, { status: "todo", note: `waiting: ${agent} ${res.timedOut ? "timed out" : "unavailable"}; partial work kept on meshal/task-${task.id}` });
       if (!res.timedOut) C.halt ||= "usage limits reached for every available agent; progress saved, run meshal resume later";
       return;
@@ -355,7 +356,7 @@ async function runTask(C, task, pick) {
     fixed.push(...g.findings.filter((f) => SEV.indexOf(f.severity) <= 1));
   }
   const minutes = (Date.now() - t0) / 60000;
-  const outcome = (final) => B.record(root, sid, { type: "outcome", task: task.id, taskKind: task.kind, agent: builder, finishedBy: agent, final, firstTryPass: !!firstTryPass, attempts, minutes, tokens: used, collab: collab.mode });
+  const outcome = (final) => B.record(root, sid, { type: "outcome", task: task.id, taskKind: task.kind, agent: builder, finishedBy: agent, final, firstTryPass: !!firstTryPass, attempts, minutes, tokens: used, collab: collab.mode, taskSize: collab.size, sensitive: collab.sensitive });
   if (C.halt && (!last || last.status === "fail")) { B.update(root, sid, task.id, { status: "todo", note: `run ended (${C.halt}); work kept on meshal/task-${task.id}` }); return; }
   if (!last || last.status === "fail") {
     const why = last ? [...last.blockers, ...last.findings.slice(0, 3).map((f) => f.issue)].join("; ") : "no successful attempt";
@@ -384,7 +385,8 @@ async function runTask(C, task, pick) {
   const status = reviewedLast || !collab.reviewer ? last.status : "done-untested"; // fixes made after the last review are not verified by it
   const prevCtx = { ...M.ctx }; Object.assign(M.ctx, { agent, task: task.id });
   try {
-    B.update(root, sid, task.id, { status, score: last.score, notMeasured: last.notMeasured, missing: last.missing, by: agent, branch: C.integration.branch });
+    B.update(root, sid, task.id, { status, score: last.score, notMeasured: last.notMeasured, missing: last.missing, by: agent, branch: C.integration.branch,
+      tested: !!last.tested, reviewed: !!reviewedLast, sensitive: !!collab.sensitive });
     M.append(root, sid, { type: "change", id: M.newId("change"), files: (B.git(I, "diff", "--name-only", "HEAD~1", "HEAD") || "").split("\n").filter(Boolean).slice(0, 50), summary: `${task.id}: ${String(lastReport?.summary || task.title).slice(0, 300)}` });
     for (const [k, v] of Object.entries(last.checks)) M.append(root, sid, { type: "test", id: M.newId("test"), command: v.command, result: v.result === "pass" ? "pass" : "fail", summary: `${k} for ${task.id}` });
     for (const d of (lastReport?.decisions || []).slice(0, 5)) if (d?.title) M.append(root, sid, { type: "decision", id: M.newId("decision"), title: String(d.title).slice(0, 200), why: String(d.why || "").slice(0, 400) });
@@ -408,7 +410,8 @@ function finish(C) {
   try { if (next) M.append(root, sid, { type: "next", id: M.newId("next"), text: next }); } catch {}
   M.rebuild(root, sid, { handoff: true, reason: `meshal team run ended: ${reason}` });
   B.setRuntime(root, { status, pid: null, running: {}, pauseRequested: false, lastRun: { sid, ended: new Date().toISOString(), reason, done: C.done } });
-  C.log(`run ended: ${reason}. Done this run: ${C.done.length}. Progress: ${pr.label}.`);
+  C.log(`run ended: ${reason}. Done this run: ${C.done.length}.`);
+  for (const l of B.formatReport(B.report(root))) C.log(l);
   if (next) C.log(next);
   return { reason, status, done: C.done, progress: pr, integration: C.integration || null };
 }

@@ -98,7 +98,8 @@ const commands = {
   progress() {
     const st = M.state(root), pr = M.progress(st);
     const all = B.tasks(root);
-    console.log(`Progress: ${pr.label}`);
+    for (const l of B.formatReport(B.report(root))) console.log(l);
+    console.log("Tasks:");
     for (const s of ["done", "done-untested", "doing", "review", "blocked", "needs-owner", "todo"]) {
       const list = all.filter((t) => t.status === s);
       if (list.length) console.log(`  ${STATUS_LABEL[s].padEnd(36)} ${list.length}${s !== "done" ? `: ${list.slice(0, 6).map((t) => t.id).join(", ")}${list.length > 6 ? " …" : ""}` : ""}`);

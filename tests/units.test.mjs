@@ -118,3 +118,47 @@ test("gate: a criterion the read-only reviewer could not run (met: null) is note
   assert.equal(g.blockers.length, 0);
   assert.ok(g.missing.some((m) => /could only check by running it/.test(m)));
 });
+
+test("routing modes: single for simple work, agent+reviewer for sensitive, deep only for complex and high risk", () => {
+  const cfg = { ...DEFAULTS, mode: "adaptive", limits: MODES.adaptive };
+  const both = { claude: { ok: true }, codex: { ok: true } };
+  const mode = (t, avail = both, c = cfg) => R.collaboration({ kind: "feature", risk: "normal", weight: 1, files: ["src/a.js"], ...t }, c, avail, "claude");
+  assert.equal(mode({ title: "Rename a helper" }).mode, "single");
+  assert.equal(mode({ title: "Apply discount codes to the subtotal" }).mode, "agent+reviewer");       // money: sensitive
+  assert.equal(mode({ title: "Login form", risk: "normal" }).rounds, 1);
+  assert.equal(mode({ title: "Refactor storage", weight: 3 }).mode, "agent+reviewer");               // complex, not sensitive
+  assert.equal(mode({ title: "Checkout and payment flow", weight: 3 }).mode, "deep-collaboration");   // complex and sensitive
+  assert.equal(mode({ title: "Anything", risk: "critical" }).mode, "deep-collaboration");
+  assert.equal(mode({ title: "Apply discount codes" }, { claude: { ok: true }, codex: { ok: false } }).mode, "single (the other agent is unavailable)");
+  const eco = { ...cfg, mode: "economy", limits: MODES.economy };
+  assert.equal(mode({ title: "Rename a helper", risk: "high" }, both, eco).mode, "agent+reviewer");  // quality is not traded for savings
+  assert.equal(mode({ title: "Rename a helper" }, both, eco).mode, "single");
+});
+
+test("router learns per task kind and size; falls back to the kind, then overall, while data is thin", () => {
+  const out = (agent, size, firstTryPass) => ({ type: "outcome", agent, taskKind: "feature", taskSize: size, firstTryPass, final: "done", attempts: 1, minutes: 2, tokens: 1000 });
+  // codex is better on complex feature work, claude on simple feature work (made-up records, not a real comparison)
+  const runs = [out("codex", "complex", true), out("codex", "complex", true), out("claude", "complex", false), out("claude", "complex", false),
+    out("claude", "simple", true), out("claude", "simple", true), out("codex", "simple", false), out("codex", "simple", false)];
+  const table = R.perf(runs), avail = { claude: { ok: true }, codex: { ok: true } };
+  const cfg = { ...DEFAULTS, mode: "adaptive", limits: { ...MODES.adaptive, explore: false } };
+  assert.equal(R.choose({ kind: "feature", weight: 3, files: ["a"] }, cfg, { table, avail }).agent, "codex");
+  assert.equal(R.choose({ kind: "feature", weight: 1, files: ["a"] }, cfg, { table, avail }).agent, "claude");
+  assert.match(R.choose({ kind: "feature", weight: 2, files: ["a", "b", "c"] }, cfg, { table, avail }).reasons[0], /feature;/); // medium: no data, uses the kind
+});
+
+test("gate: unverified criteria are never passed; sensitive work needs a review confirming every criterion", () => {
+  const p = project("gsens");
+  const ok = { test: { result: "pass", command: "npm test", tail: "" } };
+  const ev = (task, review) => G.evaluate({ cwd: p.dir, base: "HEAD", task: { id: "T", kind: "feature", ...task }, cfg: DEFAULTS, review, checks: ok });
+  const money = { title: "Apply discount codes", accept: ["percentage codes reduce the subtotal", "expired codes are refused"] };
+  assert.equal(ev(money, null).status, "done-untested");                                    // money, no review: not done
+  assert.ok(ev(money, null).missing.some((m) => /without an independent review/.test(m)));
+  const partial = { agent: "codex", findings: [], accept: [{ criterion: "percentage codes reduce the subtotal", met: true }] };
+  assert.equal(ev(money, partial).status, "done-untested");                                 // one criterion unconfirmed
+  const full = { agent: "codex", findings: [], accept: [{ criterion: "Percentage codes reduce the subtotal.", met: true }, { criterion: "expired codes are refused", met: true }] };
+  assert.equal(ev(money, full).status, "done");
+  assert.equal(ev({ title: "Rename a helper", accept: ["helper renamed"] }, null).status, "done"); // ordinary work: tests are the evidence
+  const unrun = { agent: "codex", findings: [], accept: [{ criterion: "helper renamed", met: null }] };
+  assert.equal(ev({ title: "Rename a helper", accept: ["helper renamed"] }, unrun).status, "done-untested");
+});

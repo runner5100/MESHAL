@@ -39,14 +39,15 @@ test("plan → parallel build on separate files → cross review → gate → me
   assert.ok(ts.some((t) => t.status === "needs-owner" && /payment provider/.test(t.title)));
   const calls = p.calls();
   const builds = calls.filter((c) => c.role === "build");
-  // both agents built something; every build was reviewed by the other agent
+  // both agents built something (Parallel Team)
   assert.deepEqual([...new Set(builds.map((c) => c.agent))].sort(), ["claude", "codex"]);
-  // every normal-risk build was reviewed by the other agent; the low-risk one was not (Quality First Adaptive rule)
+  // review where it pays, not everywhere: the high-risk task is reviewed by the other agent (Agent + Reviewer);
+  // the simple normal and low-risk tasks are built by one agent and judged by the gate (Single Agent)
   for (const b of builds) {
     const t = code.find((x) => x.id === b.task);
     const rv = calls.find((c) => c.role === "review" && c.task === b.task);
-    if (t.risk === "low") assert.equal(rv, undefined);
-    else assert.ok(rv && rv.agent !== b.agent, `task ${b.task} reviewed by the other agent`);
+    if (t.risk === "high") assert.ok(rv && rv.agent !== b.agent, `task ${b.task} reviewed by the other agent`);
+    else assert.equal(rv, undefined, `task ${b.task} (${t.risk}, simple) needs no cross review`);
   }
   // A and B (no shared files, no dependency) ran at the same time; C waited for A
   const [a, b] = ["Module A", "Module B"].map((t) => builds.find((c) => c.task === code.find((x) => x.title === t).id));
@@ -104,7 +105,7 @@ test("a review finding blocks acceptance until fixed (cross-model review rounds)
 
 test("Codex hits its usage limit: Claude continues the same task from its worktree", () => {
   const p = teamProject("limit");
-  p.team(["add", "Module A", "--files", "src/a.js", "--owner", "codex"]);
+  p.team(["add", "Module A", "--files", "src/a.js", "--owner", "codex", "--risk", "high"]);
   const r = p.team(["start"], "codex-limit");
   assert.equal(r.code, 0, r.out + r.err);
   const [t] = p.tasks();
@@ -169,6 +170,9 @@ test("a worker's owner question: recorded, one pushback with a reversible defaul
   assert.ok(asked.some((x) => /VAT rate/.test(x)), asked.join("\n"));
   assert.ok(asked.some((x) => /payment provider API key/.test(x)), asked.join("\n"));
   assert.equal(asked.filter((x) => /API key/.test(x)).length, 1); // not recorded twice
+  const pr = p.team(["progress"]).out;
+  assert.match(pr, /Decisions:\s+2 waiting for you/);
+  assert.match(pr, /Readiness:\s+not ready: .*business decision\(s\) waiting for you/);
 });
 
 test("Claude's real 5-hour-limit message: recognised, cooldown until the stated reset, Codex plans and builds instead (real run, 2026-12-05)", () => {
@@ -183,4 +187,18 @@ test("Claude's real 5-hour-limit message: recognised, cooldown until the stated 
   const until = new Date(rt.cooldown.claude);
   assert.equal(`${until.getUTCHours()}:${until.getUTCMinutes()}`, "21:10");
   assert.ok(p.tasks().filter((t) => t.status === "done" || t.status === "done-untested").length >= 1, r.out);
+});
+
+test("progress separates engineering, tested, reviewed, owner decisions and readiness", () => {
+  const p = teamProject("report");
+  p.team(["add", "Module A", "--files", "src/a.js", "--risk", "high"]);
+  p.team(["add", "Module B", "--files", "src/b.js"]);
+  const r = p.team(["start"], "happy");
+  assert.equal(r.code, 0, r.out + r.err);
+  const out = p.team(["progress"]).out;
+  assert.match(out, /Engineering:\s+2\/2 task\(s\) built/);
+  assert.match(out, /Tested:\s+2\/2/);
+  assert.match(out, /Reviewed:\s+1\/2/);            // only the high-risk task needed a review
+  assert.match(out, /Decisions:\s+none pending/);
+  assert.match(out, /Readiness:\s+ready for you to review and merge/);
 });
