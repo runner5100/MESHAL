@@ -70,14 +70,14 @@ function main(input) {
       if (!f) return;
       const rel = path.relative(root, path.resolve(root, f));
       if (rel.startsWith("..") || rel.startsWith(M.DIR + path.sep) || rel === M.DIR) return;
-      M.journal(root, sid, { kind: "edit", file: rel });
+      M.journal(root, sid, { kind: "edit", file: rel.split(path.sep).join("/") });
       return;
     }
     // Codex edits files through apply_patch: the patch text names every file it adds, updates, deletes or moves.
     if (tool === "apply_patch" && ev === "PostToolUse") {
       for (const m of String(ti.command || ti.patch || "").matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/gm)) {
         const rel = path.relative(root, path.resolve(input.cwd || root, (m[1] || m[2]).trim()));
-        if (!rel.startsWith("..") && !rel.startsWith(M.DIR + path.sep) && rel !== M.DIR) M.journal(root, sid, { kind: "edit", file: rel });
+        if (!rel.startsWith("..") && !rel.startsWith(M.DIR + path.sep) && rel !== M.DIR) M.journal(root, sid, { kind: "edit", file: rel.split(path.sep).join("/") });
       }
       return;
     }

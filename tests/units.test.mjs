@@ -180,4 +180,21 @@ test("Windows: npm .cmd shims are started through node directly (no shell); .exe
   const fx = { "C:\\m\\tests\\fixtures\\fake-claude.cmd": '@ECHO off\r\nnode "%~dp0\\fake-claude.mjs" %*\r\n' };
   const f = resolveBin("C:\\m\\tests\\fixtures\\fake-claude", { platform: "win32", env: { PATHEXT: ".EXE;.CMD" }, exists: (x) => x in fx, read: (x) => fx[x] });
   assert.deepEqual(f.pre, ["C:\\m\\tests\\fixtures\\fake-claude.mjs"]);
+  // full npm shim (mentions node.exe first) and a shim for a package that ships a native program
+  const sh = {
+    "C:\\npm\\codex.cmd": '@IF EXIST "%dp0%\\node.exe" (SET "_prog=%dp0%\\node.exe") ELSE (SET "_prog=node")\r\n"%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n',
+    "C:\\npm\\claude.cmd": '@ECHO off\r\nSET dp0=%~dp0\r\n"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*\r\n',
+  };
+  const o2 = { platform: "win32", env: { PATH: "C:\\npm", PATHEXT: ".EXE;.CMD" }, exists: (x) => x in sh, read: (x) => sh[x] };
+  assert.deepEqual(resolveBin("codex", o2).pre, ["C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js"]);
+  assert.deepEqual(resolveBin("claude", o2), { cmd: "C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe", pre: [] });
+});
+
+test("report: an empty board is not ready and says why", async () => {
+  const B = await import("../plugins/meshal-team/lib/board.mjs");
+  const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "meshal-empty-"));
+  const r = B.report(d);
+  assert.equal(r.ready, false);
+  assert.match(r.why.join(), /no tasks yet/);
 });

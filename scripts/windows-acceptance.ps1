@@ -113,6 +113,10 @@ Step '6. Team readiness (meshal team doctor)' {
   $r = Run-Meshal @('team', 'doctor')
   Pop-Location
   $Info.Add(($r.Out -split "`n" | Where-Object { $_ -match 'claude:|codex:|test command' } | ForEach-Object { $_.Trim() }) -join ' ; ')
+  # how MESHAL will start each tool (program path only; helps if step 7 fails)
+  $sb = 'file:///' + ((Join-Path $Lib 'plugins\meshal-team\lib\spawnbin.mjs') -replace '\\', '/')
+  $how = Text (& node --input-type=module -e "const {resolveBin}=await import(process.argv[1]);for(const b of ['claude','codex']){const r=resolveBin(b);console.log(b+' starts as: '+[r.cmd,...r.pre].join(' ')+(r.shell?' (through cmd.exe)':''))}" $sb 2>&1)
+  $Info.Add(($how.Trim() -split "`n") -join ' ; ')
   if ($r.Out -notmatch 'claude: installed') { return 'Claude Code was not found by the team' }
   if ($r.Out -notmatch 'codex: installed') { return 'Codex was not found by the team' }
   return $true
@@ -128,6 +132,7 @@ Step '7. Both models start from MESHAL on Windows (one word each)' {
   $out = Text (& node --input-type=module -e $js $agents $config $Practice 2>&1)
   $Info.Add(($out.Trim() -split "`r?`n") -join ' ; ')
   if ($out -match 'claude=ok' -and $out -match 'codex=ok') { return $true }
+  if ($out -match 'model is not supported') { $Info.Add('Codex: its default model is not available on this ChatGPT account. Open codex, type /model and pick one it offers, then run this test again.') }
   return $out.Trim()
 }
 

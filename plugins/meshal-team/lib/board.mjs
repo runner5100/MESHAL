@@ -145,6 +145,7 @@ export function report(root) {
   const w = (l) => l.reduce((s, t) => s + (Number(t.weight) || 1), 0);
   const why = [];
   const waiting = eng.filter((t) => t.status === "needs-owner").length;
+  if (!eng.length) why.push("no tasks yet: nothing has been planned or built");
   if (built.length < eng.length) why.push(`${eng.length - built.length} engineering task(s) not finished${blocked.length ? ` (${blocked.length} blocked)` : ""}${waiting ? ` (${waiting} waiting for your answer)` : ""}`);
   if (tested.length < built.length) why.push(`${built.length - tested.length} finished task(s) without passing tests`);
   if (sensOpen.length) why.push(`${sensOpen.length} sensitive task(s) (money, security, access, data) not fully verified: ${sensOpen.map((t) => t.id).join(", ")}`);

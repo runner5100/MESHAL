@@ -248,7 +248,7 @@ export async function plan(C, goal) {
     res = await exec(C, backup, { cwd: root, access: "read", prompt }, "plan", null);
   }
   const j = res.json;
-  if (!res.ok || !Array.isArray(j?.tasks)) { C.log(`plan failed (${res.error || "no task list in the reply"}); continuing with existing tasks`); return; }
+  if (!res.ok || !Array.isArray(j?.tasks)) { C.planError = String(res.error || "no task list in the reply").slice(0, 300); C.log(`plan failed (${C.planError}); continuing with existing tasks`); return; }
   const ids = {};
   for (const t of j.tasks.slice(0, 40)) { if (t?.title) ids[t.key || t.title] = B.addTask(root, C.sid, { ...t, deps: [] }).id; }
   for (const t of j.tasks.slice(0, 40)) {
@@ -425,7 +425,8 @@ function finish(C) {
   const status = /paused/.test(reason) ? "paused" : /stopped/.test(reason) ? "stopped" : /usage limit/.test(reason) ? "waiting-for-limits" : "idle";
   const left = B.tasks(root).filter((t) => B.OPEN.includes(t.status));
   const owner = left.filter((t) => t.status === "needs-owner").length, blocked = left.filter((t) => t.status === "blocked").length;
-  const next = C.integration ? `Review the team's work on branch ${C.integration.branch} (git diff ${B.git(root, "rev-parse", "--abbrev-ref", "HEAD") || "main"}...${C.integration.branch}), then merge it yourself. ${left.length} task(s) open: ${blocked} blocked, ${owner} need the owner.` : null;
+  const none = !B.tasks(root).length;
+  const next = none && C.planError ? `Nothing was built: planning failed (${C.planError}). Check that Claude Code and Codex each answer on their own (claude -p "hi", codex exec "hi"), then run meshal start again.` : C.integration ? `Review the team's work on branch ${C.integration.branch} (git diff ${B.git(root, "rev-parse", "--abbrev-ref", "HEAD") || "main"}...${C.integration.branch}), then merge it yourself. ${left.length} task(s) open: ${blocked} blocked, ${owner} need the owner.` : null;
   try { if (next) M.append(root, sid, { type: "next", id: M.newId("next"), text: next }); } catch {}
   M.rebuild(root, sid, { handoff: true, reason: `meshal team run ended: ${reason}` });
   B.setRuntime(root, { status, pid: null, running: {}, pauseRequested: false, lastRun: { sid, ended: new Date().toISOString(), reason, done: C.done } });
