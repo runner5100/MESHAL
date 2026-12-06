@@ -14,7 +14,7 @@
       "name": "meshal-core",
       "source": "./plugins/meshal-core",
       "description": "MESHAL library core: safety rules for every project (mandatory SkillSpector scanning, approval before deploys and writes to Supabase/Vercel/GitHub/Sentry, capped Ralph loops, no Agent Reach logins, deferred FreeLLMAPI), task-to-skill routing, and pinned tool installers.",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "category": "core"
     },
     {
@@ -116,14 +116,14 @@
       "name": "meshal-team",
       "source": "./plugins/meshal-team",
       "description": "Claude Code and OpenAI Codex as one development team: plans a goal into tasks with dependencies and file claims, runs independent tasks in parallel in git worktrees, routes each task to the agent with the best measured results, has the other agent review, accepts work only through an evidence-based quality gate (tests, secret scan, completion scan, independent review), fixes and retries within limits, merges into a local integration branch (never pushes), switches agent on usage limits, records everything in the shared project memory, and reports progress and usage honestly. No paid API without the owner's approval.",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "category": "team"
     },
     {
       "name": "persistent-project-memory",
       "source": "./plugins/persistent-project-memory",
       "description": "Durable project memory across chats, sessions, compaction and devices: an append-only per-session log in the project's .project-memory/ (synced with git), generated views (index, handoff, decisions, tasks, bugs, architecture, progress), hooks that load a bounded index and handoff at start and after compaction and record edits and tests, a memory CLI and /memory-* commands. Secrets refused; no network or model calls.",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "category": "memory"
     },
     {

@@ -6,6 +6,8 @@
 # Model calls happen only after you answer "y", and use your own plans (no paid API).
 
 $ErrorActionPreference = 'Continue'
+# read the output of node, git and npm as UTF-8 (Windows uses an older code page by default)
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $Lib = Split-Path -Parent $PSScriptRoot
 $Meshal = Join-Path $Lib 'bin\meshal.mjs'
 $Stamp = Get-Date -Format 'yyyyMMdd-HHmm'
@@ -29,8 +31,10 @@ function Step([string]$Name, [scriptblock]$Check) {
   $color = @{ PASS = 'Green'; FAIL = 'Red'; SKIP = 'Yellow' }[$verdict]
   if ($note) { Write-Host "$verdict - $note" -ForegroundColor $color } else { Write-Host $verdict -ForegroundColor $color }
 }
+# plain text of a program's output; PowerShell 5.1 wraps stderr lines in error records, "$_" gives the line itself
+function Text($Items) { return (@($Items) | ForEach-Object { "$_" }) -join "`n" }
 function Run-Meshal([string[]]$MeshalArgs) {
-  $out = & node $Meshal @MeshalArgs 2>&1 | Out-String
+  $out = Text (& node $Meshal @MeshalArgs 2>&1)
   return @{ Code = $LASTEXITCODE; Out = $out }
 }
 
@@ -48,8 +52,14 @@ Step '1. Tools installed (Node 22+, Git, Claude Code, Codex)' {
   return $true
 }
 
+if ($Results[0].Result -ne 'PASS') {
+  Write-Host ''
+  Write-Host 'Stopped: install the missing tools first (docs\WINDOWS-ACCEPTANCE.md, step 1), close PowerShell, open it again, then run this test again.' -ForegroundColor Red
+  exit 1
+}
+
 Step '2. Codex signed in with ChatGPT (not a paid API key)' {
-  $s = (& codex login status 2>&1 | Out-String)
+  $s = Text (& codex login status 2>&1)
   if ($s -match 'API key') { return 'Codex is signed in with an API key (paid). Run: codex logout, then codex login' }
   if ($s -match 'Logged in') { return $true }
   return 'not signed in. Run: codex login'
@@ -57,7 +67,7 @@ Step '2. Codex signed in with ChatGPT (not a paid API key)' {
 
 Step '3. Library tests' {
   Push-Location $Lib
-  $out = & node --test 'tests/*.test.mjs' 2>&1 | Out-String
+  $out = Text (& node --test --test-reporter=tap 'tests/*.test.mjs' 2>&1)
   Pop-Location
   $pass = [regex]::Match($out, '# pass (\d+)').Groups[1].Value
   $fail = [regex]::Match($out, '# fail (\d+)').Groups[1].Value
@@ -79,9 +89,9 @@ Step '4. Practice project created' {
   & git init -q 2>&1 | Out-Null
   & git add -A 2>&1 | Out-Null
   & git -c user.name='MESHAL practice' -c user.email='practice@example.invalid' commit -q -m 'practice project' 2>&1 | Out-Null
-  $t = & npm test 2>&1 | Out-String
+  $t = Text (& npm test 2>&1)
   Pop-Location
-  if ($t -notmatch '# fail 0') { return "the practice project's own test did not pass: $($t.Trim() | Select-Object -Last 1)" }
+  if ($t -notmatch '\bfail 0\b' -or $t -notmatch '\bpass [1-9]') { return "the practice project's own test did not pass: $((($t.Trim() -split "`n") | Select-Object -Last 3) -join ' / ')" }
   $Info.Add("practice project: $Practice")
   return $true
 }
@@ -115,7 +125,7 @@ Step '7. Both models start from MESHAL on Windows (one word each)' {
   $js = "const A=await import(process.argv[1]);const {DEFAULTS}=await import(process.argv[2]);for(const a of ['claude','codex']){const r=await A.run(a,{cwd:process.argv[3],access:'read',task:'win-check',prompt:'Reply with exactly the word: pong',timeoutMinutes:4},DEFAULTS.agents[a]);console.log(a+'='+(r.ok&&/pong/i.test(r.text)?'ok':'FAIL '+String(r.error||r.text).slice(0,160)))}"
   $agents = 'file:///' + ((Join-Path $Lib 'plugins\meshal-team\lib\agents.mjs') -replace '\\', '/')
   $config = 'file:///' + ((Join-Path $Lib 'plugins\meshal-team\lib\config.mjs') -replace '\\', '/')
-  $out = & node --input-type=module -e $js $agents $config $Practice 2>&1 | Out-String
+  $out = Text (& node --input-type=module -e $js $agents $config $Practice 2>&1)
   $Info.Add(($out.Trim() -split "`r?`n") -join ' ; ')
   if ($out -match 'claude=ok' -and $out -match 'codex=ok') { return $true }
   return $out.Trim()
@@ -130,7 +140,7 @@ Step '8. Real team run: plan, build, test, merge to a local branch' {
   $goal = 'Add a function farewell(name) to src/greet.js that returns Goodbye, then a comma, a space, the name and an exclamation mark (for example Goodbye, Sara!). Add a test for it in test/greet.test.js and keep greet unchanged.'
   $r = Run-Meshal @('start', $goal, '--mode', 'balanced')
   $p = Run-Meshal @('progress')
-  $branch = (& git branch --list 'meshal/integration-*' | Out-String).Trim()
+  $branch = (Text (& git branch --list 'meshal/integration-*')).Trim()
   Pop-Location
   $Info.Add(($p.Out -split "`n" | Where-Object { $_ -match '^(Engineering|Tested|Reviewed|Decisions|Readiness):' } | ForEach-Object { $_.Trim() }) -join ' ; ')
   $m = [regex]::Match($p.Out, 'Engineering:\s+(\d+)/(\d+)')

@@ -4,11 +4,12 @@
 // and writes small appends during work so that an abrupt exit loses at most the last turn.
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as M from "../lib/core.mjs";
 
 const TEST_RX = /(^|[\s;&|(])(npm|pnpm|yarn|bun)\s+(run\s+)?(test|t|e2e|test:[\w:-]+)\b|\b(npx\s+)?(jest|vitest|mocha|ava|playwright\s+test|cypress\s+run)\b|\bpytest\b|\bpython\d?\s+-m\s+(pytest|unittest)\b|\bgo\s+test\b|\bcargo\s+test\b|\b(mvn|gradle|\.\/gradlew)\s+test\b|\bdotnet\s+test\b|\bphpunit\b|\brspec\b|\bdeno\s+test\b/;
 const SUMMARY_RX = /(\d+\s+(passed|failed|passing|failing|tests?\s+passed|errors?)|Tests?:\s.*|test result:.*|FAILED.*|OK \(\d+ tests?\)|PASS(ED)?\b.*|\d+ examples?, \d+ failures?)/i;
-const PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.dirname(path.dirname(new URL(import.meta.url).pathname));
+const PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const CLI = `node "${path.join(PLUGIN_ROOT, "bin", "memory.mjs")}"`;
 
 function summarize(text) {

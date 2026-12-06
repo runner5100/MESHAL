@@ -3,9 +3,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 // persistent-project-memory is a dependency. Find its library in the repo layout (plugins/<name>/) or in the
 // documented install caches of Claude Code and Codex (<cache>/<marketplace>/<plugin>/<version>/).

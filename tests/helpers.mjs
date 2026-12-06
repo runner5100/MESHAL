@@ -3,8 +3,9 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-export const LIB = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+export const LIB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const MEM_HANDLER = path.join(LIB, "plugins/persistent-project-memory/hooks/handler.mjs");
 export const MEM_CLI = path.join(LIB, "plugins/persistent-project-memory/bin/memory.mjs");
 export const GUARD = path.join(LIB, "plugins/meshal-core/hooks/guard.mjs");

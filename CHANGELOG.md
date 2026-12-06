@@ -15,7 +15,7 @@
   - Gate: an unverified criterion (`met: null`) is never counted as passed; sensitive work (money, security, auth, data) is `done` only when an independent review confirms each criterion.
   - `meshal progress`: five separate measures (Engineering, Tested, Reviewed, Decisions, Readiness).
   - Resume: a task merged just before a crash is recovered from git on the next `meshal start`.
-  - Windows: CLIs installed as npm `.cmd` shims start without a shell; prompts go through stdin (no command-line length limit); `taskkill /T` stops process trees.
+  - Windows: CLIs installed as npm `.cmd` shims start without a shell; prompts go through stdin (no command-line length limit); `taskkill /T` stops process trees; plugin folders are found correctly on Windows and in paths with spaces (meshal-core 1.3.1, persistent-project-memory 1.1.1, meshal-team 1.1.1).
   - Windows acceptance test for the owner: `docs/WINDOWS-ACCEPTANCE.md` and `scripts/windows-acceptance.ps1`.
 
 ## v1.3.0 (2026-12-05)

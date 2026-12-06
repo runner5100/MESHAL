@@ -7,12 +7,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
 const [src, goal, ...rest] = process.argv.slice(2);
 if (!src || !goal) { console.error('usage: node tests/bench/compare.mjs <git project> "<goal>" [--modes claude,codex,both]'); process.exit(2); }
 const modes = (rest[rest.indexOf("--modes") + 1] || "claude,codex,both").split(",");
-const TEAM = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../plugins/meshal-team/cli/team.mjs");
+const TEAM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../plugins/meshal-team/cli/team.mjs");
 const out = [];
 for (const mode of modes) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `meshal-bench-${mode}-`));

@@ -3,8 +3,9 @@
 // Run after adding or changing a plugin:  node scripts/build-catalog.mjs [library-version]
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const file = path.join(root, ".claude-plugin", "marketplace.json");
 const old = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
 const version = process.argv[2] || old?.metadata?.version || "1.0.0";

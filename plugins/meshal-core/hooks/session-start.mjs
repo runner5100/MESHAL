@@ -6,10 +6,11 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const TSLS = "typescript-language-server@6.1.0";
 const TS = "typescript@6.0.3";
-const root = process.env.CLAUDE_PLUGIN_ROOT || path.dirname(path.dirname(new URL(import.meta.url).pathname));
+const root = process.env.CLAUDE_PLUGIN_ROOT || path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 let input = {};
 try { input = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch {}
 const cwd = input.cwd || process.cwd();
