@@ -65,7 +65,7 @@ Step '3. Library tests' {
   $Info.Add("library tests: pass $pass, fail $fail, skipped $skip")
   if ($fail -eq '0' -and $pass) { return $true }
   $names = ([regex]::Matches($out, 'not ok \d+ - ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value }) -join ' | '
-  return "pass $pass, fail $fail: $names"
+  return "pass $pass, fail ${fail}: $names"
 }
 
 Step '4. Practice project created' {
