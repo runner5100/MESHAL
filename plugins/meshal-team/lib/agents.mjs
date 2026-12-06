@@ -8,9 +8,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { resolveBin } from "./spawnbin.mjs";
 
 export const AGENTS = ["claude", "codex"];
 const BIN = { claude: process.env.MESHAL_CLAUDE_BIN || "claude", codex: process.env.MESHAL_CODEX_BIN || "codex" };
+// Start a CLI without a shell on every system (Windows npm shims included: see spawnbin.mjs).
+const start = (agent, args, opts) => { const b = resolveBin(BIN[agent]); return { b, args: [...b.pre, ...args], opts: { ...opts, ...(b.shell ? { shell: true } : {}) } }; };
+const runSync = (agent, args, opts) => { const x = start(agent, args, opts); return spawnSync(x.b.cmd, x.args, x.opts); };
 // "resets 9:10pm (UTC)" / "resets at 21:10 UTC" -> the next such moment, so the cooldown ends when the plan resets.
 // Only times stated in UTC are trusted; anything else falls back to the configured cooldown.
 export function resetAt(text, now = new Date()) {
@@ -27,14 +31,14 @@ const LIMIT_RX = /usage limit|rate[ -]?limit|limit (reached|exceeded|will reset)
 const AUTH_RX = /not logged in|please (log|sign) ?in|unauthori[sz]ed|\b401\b|invalid api key|authentication (failed|required)|login required/i;
 
 export function installed(agent) {
-  const r = spawnSync(BIN[agent], ["--version"], { encoding: "utf8", timeout: 20000 });
+  const r = runSync(agent, ["--version"], { encoding: "utf8", timeout: 20000 });
   return r.status === 0 ? r.stdout.trim().split("\n")[0] : null;
 }
 // Sign-in state from the CLIs themselves. Claude Code has no offline status check, so it reports "unknown"
 // until a first run succeeds or fails with an auth error.
 export function signedIn(agent) {
   if (agent === "codex") {
-    const r = spawnSync(BIN.codex, ["login", "status"], { encoding: "utf8", timeout: 20000 });
+    const r = runSync("codex", ["login", "status"], { encoding: "utf8", timeout: 20000 });
     const t = `${r.stdout}${r.stderr}`;
     if (/not logged in/i.test(t)) return "no";
     if (r.status === 0) return /api key/i.test(t) ? "api-key" : "yes";
@@ -46,7 +50,8 @@ export function signedIn(agent) {
 function claudeArgs(job, cfg) {
   const read = job.access === "read";
   const tools = read ? ["Read", "Glob", "Grep", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)", "Bash(ls*)"] : cfg.allowedTools;
-  const a = ["-p", job.prompt, "--output-format", "json", "--max-turns", String(read ? Math.min(cfg.maxTurns, 20) : cfg.maxTurns),
+  // the task brief goes on stdin (claude -p reads it there): no command-line length limit, nothing to quote
+  const a = ["-p", "--output-format", "json", "--max-turns", String(read ? Math.min(cfg.maxTurns, 20) : cfg.maxTurns),
     "--permission-mode", read ? "default" : "acceptEdits", "--allowedTools", ...tools];
   if (read) a.push("--disallowedTools", "Edit", "Write", "MultiEdit", "NotebookEdit");
   if (job.model) a.push("--model", job.model);
@@ -59,7 +64,7 @@ function codexArgs(job, cfg, outFile, schemaFile) {
   if (job.access !== "read" && cfg.network) a.push("-c", "sandbox_workspace_write.network_access=true");
   if (schemaFile) a.push("--output-schema", schemaFile);
   if (job.model) a.push("-m", job.model);
-  a.push(job.prompt);
+  a.push("-"); // "-": read the task brief from stdin (no command-line length limit, nothing to quote)
   return a;
 }
 
@@ -74,8 +79,11 @@ export function run(agent, job, cfg, { onSpawn } = {}) {
     const args = agent === "claude" ? claudeArgs(job, cfg) : codexArgs(job, cfg, outFile, schemaFile);
     const env = { ...process.env, MESHAL_WORKER: "1", MESHAL_AGENT: agent, MESHAL_TASK: job.task || "", MESHAL_MODEL: job.model || "" };
     delete env.CLAUDE_CODE_SESSION_ID; delete env.CODEX_THREAD_ID; // the worker is its own session
-    const child = spawn(BIN[agent], args, { cwd: job.cwd, env, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
+    const x = start(agent, args, { cwd: job.cwd, env, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(x.b.cmd, x.args, x.opts);
     onSpawn?.(child);
+    child.stdin.on("error", () => {}); // a CLI that exits early must not crash the coordinator
+    child.stdin.end(String(job.prompt || ""));
     let stdout = "", stderr = "", timedOut = false;
     child.stdout.on("data", (d) => { stdout += d; if (stdout.length > 20e6) stdout = stdout.slice(-10e6); });
     child.stderr.on("data", (d) => { stderr += d; if (stderr.length > 2e6) stderr = stderr.slice(-1e6); });
@@ -96,7 +104,8 @@ export function run(agent, job, cfg, { onSpawn } = {}) {
   });
 }
 export function kill(child) {
-  try { if (process.platform !== "win32") process.kill(-child.pid, "SIGTERM"); else child.kill(); } catch { try { child.kill(); } catch {} }
+  if (process.platform === "win32") { killTree(child.pid); return; }
+  try { process.kill(-child.pid, "SIGTERM"); } catch { try { child.kill(); } catch {} }
   setTimeout(() => { try { process.platform !== "win32" ? process.kill(-child.pid, "SIGKILL") : child.kill("SIGKILL"); } catch {} }, 5000).unref();
 }
 
@@ -136,4 +145,11 @@ export function extractJson(text) {
     }
   }
   return null;
+}
+
+// Windows has no process groups: taskkill /T stops the worker and every process it started.
+export function killTree(pid) {
+  if (!pid) return;
+  if (process.platform === "win32") { try { spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }); } catch {} return; }
+  try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch {} }
 }

@@ -1,0 +1,68 @@
+{
+  "goal": "Add discount codes to the cart (percentage and fixed-amount codes, with validation of unknown or expired codes) and a tax calculation by region applied after discounts. Every function must be covered by tests, and npm test must pass.",
+  "results": [
+    {
+      "mode": "claude",
+      "dir": "<tmp>/meshal-bench-claude-dD2pPj",
+      "minutes": 6,
+      "exit": 0,
+      "tasksDone": 6,
+      "tasksUntested": 0,
+      "tasksBlocked": 0,
+      "firstTryPass": 1,
+      "fixAttempts": 0,
+      "gateFailures": 0,
+      "avgFinalScore": 100,
+      "tokens": {
+        "claude": 263856,
+        "codex": 0
+      },
+      "claudeListPriceEstimateUsd": 3.07,
+      "ownerQuestions": "3",
+      "limitHits": 0,
+      "progress": "79% (weight 11/14; 7 of 10 tasks done and verified)"
+    },
+    {
+      "mode": "codex",
+      "dir": "<tmp>/meshal-bench-codex-H19aGL",
+      "minutes": 3.4,
+      "exit": 0,
+      "tasksDone": 5,
+      "tasksUntested": 0,
+      "tasksBlocked": 0,
+      "firstTryPass": 1,
+      "fixAttempts": 1,
+      "gateFailures": 0,
+      "avgFinalScore": 100,
+      "tokens": {
+        "claude": 0,
+        "codex": 101789
+      },
+      "claudeListPriceEstimateUsd": 0,
+      "ownerQuestions": 0,
+      "limitHits": 0,
+      "progress": "100% (weight 10/10; 5 of 5 tasks done and verified)"
+    },
+    {
+      "mode": "both",
+      "dir": "<tmp>/meshal-bench-both-Yt5rfp",
+      "minutes": 1.5,
+      "exit": 0,
+      "tasksDone": 0,
+      "tasksUntested": 0,
+      "tasksBlocked": 0,
+      "firstTryPass": null,
+      "fixAttempts": 0,
+      "gateFailures": 0,
+      "avgFinalScore": null,
+      "tokens": {
+        "claude": 50592,
+        "codex": 27429
+      },
+      "claudeListPriceEstimateUsd": 0.6,
+      "ownerQuestions": "3",
+      "limitHits": 0,
+      "progress": "0% (weight 0/15; 0 of 10 tasks done and verified)"
+    }
+  ]
+}

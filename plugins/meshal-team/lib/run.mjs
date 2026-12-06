@@ -280,6 +280,25 @@ async function runTask(C, task, pick) {
   const collab = R.collaboration(task, cfg, C.avail, builder);
   B.update(root, sid, task.id, { status: "doing", owner: builder, collab: collab.mode });
   C.log(`▶ ${task.id} "${task.title}" → ${builder} · ${collab.mode}${collab.reviewer ? ` (review: ${collab.reviewer})` : ""}${pick.parallel ? " · parallel team" : ""} · ${collab.size}${collab.sensitive ? ", sensitive" : ""} · ${pick.reasons.join("; ")}`);
+  // Interrupted after its merge but before its status was saved (power cut, closed terminal, reclaimed
+  // container): the work is already on the integration branch, so finish the bookkeeping instead of redoing it.
+  const mergedAs = B.git(C.integration.path, "log", "--merges", "--format=%H", "-n", "1", "--fixed-strings", `--grep=${task.id}: `);
+  if (mergedAs) {
+    const g = B.runs(root).filter((r) => r.type === "gate" && r.task === task.id).pop();
+    const testCmd = G.detectChecks(C.integration.path, cfg).test; // the interruption may have come before the post-merge tests
+    if (testCmd) linkDeps(mainRoot(root), C.integration.path);
+    if (testCmd && G.runCheck(testCmd, C.integration.path, cfg.budgets.maxTaskMinutes).result !== "pass") {
+      B.update(root, sid, task.id, { status: "blocked", blocked: `merged before the interruption, but the integration tests now fail (${testCmd}); check the integration branch` });
+      C.log(`■ ${task.id}: merged before the interruption; integration tests fail`); return;
+    }
+    const status = g && g.status !== "fail" ? g.status : "done-untested";
+    B.update(root, sid, task.id, { status, score: g?.score ?? null, by: g?.agent || builder, branch: C.integration.branch, tested: g?.checks?.test === "pass", reviewed: false,
+      sensitive: !!collab.sensitive, note: "merged before the run was interrupted; recovered on resume (review state unknown, so counted as not reviewed)" });
+    B.record(root, sid, { type: "outcome", task: task.id, taskKind: task.kind, agent: builder, final: status, recovered: true, taskSize: collab.size, sensitive: collab.sensitive });
+    B.git(root, "worktree", "remove", "--force", path.join(wtBase(root), task.id)); B.git(root, "branch", "-D", `meshal/task-${task.id}`);
+    C.done.push(task.id); C.log(`✓ ${task.id} ${status} · already merged before the interruption; recovered`);
+    return;
+  }
   const wt = addWorktree(root, path.join(wtBase(root), task.id), `meshal/task-${task.id}`, C.integration.branch);
   // A resumed task (after a prerequisite, a limit or a stop) first takes in what the team merged since.
   commitAll(wt, `${task.id}: work in progress`);
@@ -421,7 +440,7 @@ export function pause(root) { B.setRuntime(root, { pauseRequested: true }); retu
 export function stop(root, why = "owner") {
   fs.writeFileSync(B.stopFile(root), `${new Date().toISOString()} ${why}\n`);
   const rt = B.runtime(root);
-  for (const pid of Object.values(rt.running || {})) { try { process.kill(process.platform === "win32" ? pid : -pid, "SIGTERM"); } catch {} }
+  for (const pid of Object.values(rt.running || {})) A.killTree(pid);
   if (rt.pid && rt.pid !== process.pid) { try { process.kill(rt.pid, "SIGTERM"); } catch {} }
   for (const t of B.tasks(root).filter((t) => t.status === "doing")) B.update(root, "meshal-stop", t.id, { status: "todo", note: "stopped by the owner; work kept on its branch" });
   return B.setRuntime(root, { status: "stopped", running: {}, pauseRequested: false });

@@ -5,7 +5,10 @@
 // meshal owns one marked block at the end of .codex/config.toml and never touches anything else in the file.
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync as rawSpawnSync } from "node:child_process";
+import { resolveBin } from "../plugins/meshal-team/lib/spawnbin.mjs";
+// resolveBin: on Windows, npm installs codex as a .cmd shim that Node cannot start without a shell.
+const spawnSync = (cmd, args, opts = {}) => { const b = resolveBin(cmd); return rawSpawnSync(b.cmd, [...b.pre, ...args], { ...opts, ...(b.shell ? { shell: true } : {}) }); };
 
 const BEGIN = "# >>> MESHAL (managed by `meshal`; edit with meshal on/off/update/rollback) >>>";
 const END = "# <<< MESHAL <<<";

@@ -43,5 +43,7 @@ export function cli(script, args, { cwd, home, env = {} } = {}) {
 export function events(dir) {
   const logDir = path.join(dir, ".project-memory", "log");
   if (!fs.existsSync(logDir)) return [];
-  return fs.readdirSync(logDir).flatMap((f) => fs.readFileSync(path.join(logDir, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)));
+  // same order as the memory library (readEvents): by time across all session files
+  return fs.readdirSync(logDir).sort().flatMap((f) => fs.readFileSync(path.join(logDir, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)))
+    .sort((a, b) => (a.ts || "").localeCompare(b.ts || ""));
 }

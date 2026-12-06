@@ -162,3 +162,18 @@ test("gate: unverified criteria are never passed; sensitive work needs a review 
   const unrun = { agent: "codex", findings: [], accept: [{ criterion: "helper renamed", met: null }] };
   assert.equal(ev({ title: "Rename a helper", accept: ["helper renamed"] }, unrun).status, "done-untested");
 });
+
+test("Windows: npm .cmd shims are started through node directly (no shell); .exe as is; elsewhere unchanged", async () => {
+  const { resolveBin } = await import("../plugins/meshal-team/lib/spawnbin.mjs");
+  const files = {
+    "C:\\npm\\codex.cmd": '@ECHO off\r\nGOTO start\r\n:start\r\nSETLOCAL\r\nSET dp0=%~dp0\r\n"%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n',
+    "C:\\Users\\o\\.local\\bin\\claude.exe": "",
+  };
+  const opt = { platform: "win32", env: { PATH: "C:\\Users\\o\\.local\\bin;C:\\npm", PATHEXT: ".COM;.EXE;.BAT;.CMD" }, exists: (f) => f in files, read: (f) => files[f] };
+  const cx = resolveBin("codex", opt);
+  assert.equal(cx.cmd, process.execPath);
+  assert.deepEqual(cx.pre, ["C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js"]);
+  assert.equal(cx.shell, undefined);
+  assert.deepEqual(resolveBin("claude", opt), { cmd: "C:\\Users\\o\\.local\\bin\\claude.exe", pre: [] });
+  assert.deepEqual(resolveBin("codex", { platform: "linux" }), { cmd: "codex", pre: [] });
+});

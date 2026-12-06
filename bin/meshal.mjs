@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as CX from "./codex.mjs";
+import { resolveBin } from "../plugins/meshal-team/lib/spawnbin.mjs";
 
 const SOURCE = process.env.MESHAL_SOURCE || "https://github.com/runner5100/MESHAL.git";
 const MP = "meshal";
@@ -32,7 +33,8 @@ const OWN = (k, sub) => (k === "extraKnownMarketplaces" && [MP, LEMO.name].inclu
 const say = (...a) => console.log(...a);
 class MeshalError extends Error {}
 const fail = (msg) => { throw new MeshalError(msg); };
-const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: "utf8", ...opts });
+// resolveBin: on Windows, npm installs claude/codex as .cmd shims that Node cannot start without a shell.
+const run = (cmd, args, opts = {}) => { const b = resolveBin(cmd); return spawnSync(b.cmd, [...b.pre, ...args], { encoding: "utf8", ...opts, ...(b.shell ? { shell: true } : {}) }); };
 const claude = (args, { quiet = false } = {}) => {
   const r = run("claude", args, { cwd: project() });
   const out = (r.stdout || "") + (r.stderr || "");

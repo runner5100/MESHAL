@@ -16,8 +16,10 @@ export async function main(agent) {
   if (a[0] === "--version") return console.log(`fake-${agent} 0.0.1`);
   if (agent === "codex" && a[0] === "login") return console.log(process.env.FAKE_CODEX_LOGIN || "Logged in using ChatGPT");
   let prompt, outFile = null, cwd = process.cwd();
-  if (agent === "claude") prompt = a[a.indexOf("-p") + 1];
-  else { prompt = a.at(-1); outFile = a[a.indexOf("-o") + 1]; if (a.includes("-C")) cwd = a[a.indexOf("-C") + 1]; }
+  // like the real CLIs: the brief is an argument, or on stdin (claude -p with no text; codex exec -)
+  const stdin = async () => { let t = ""; for await (const c of process.stdin) t += c; return t; };
+  if (agent === "claude") { const next = a[a.indexOf("-p") + 1]; prompt = next && !next.startsWith("--") ? next : await stdin(); }
+  else { prompt = a.at(-1) === "-" ? await stdin() : a.at(-1); outFile = a[a.indexOf("-o") + 1]; if (a.includes("-C")) cwd = a[a.indexOf("-C") + 1]; }
   const role = /You are planning work/.test(prompt) ? "plan" : /independent reviewer/.test(prompt) ? "review" : /Technical council/.test(prompt) ? "council" : "build";
   const task = (prompt.match(/TASK (T-[\w-]+)/) || prompt.match(/task (T-[\w-]+)/) || [])[1] || null;
   const scenario = process.env.FAKE_SCENARIO || "happy";

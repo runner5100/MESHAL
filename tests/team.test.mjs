@@ -202,3 +202,46 @@ test("progress separates engineering, tested, reviewed, owner decisions and read
   assert.match(out, /Decisions:\s+none pending/);
   assert.match(out, /Readiness:\s+ready for you to review and merge/);
 });
+
+test("hard shutdown mid-run (power cut, container reclaimed): resume keeps finished work and redoes nothing", { skip: process.platform === "win32" && "process groups are POSIX-only here" }, async () => {
+  const { spawn } = await import("node:child_process");
+  const p = teamProject("crash");
+  p.team(["add", "Module A", "--files", "src/a.js"]);
+  p.team(["add", "Module B", "--files", "src/b.js"]);
+  const a = p.tasks().find((t) => t.title === "Module A");
+  p.team(["add", "Module C", "--files", "src/c.js", "--deps", a.id]);
+  const env = cleanEnv(p.home, { MESHAL_CLAUDE_BIN: path.join(LIB, "tests/fixtures/fake-claude"), MESHAL_CODEX_BIN: path.join(LIB, "tests/fixtures/fake-codex"), FAKE_STATE: p.state, FAKE_SCENARIO: "happy", FAKE_DELAY: "1500" });
+  const child = spawn(process.execPath, [TEAM_CLI, "start"], { cwd: p.dir, env, detached: true, stdio: "ignore" });
+  // wait until the first task is merged, then kill the coordinator and every worker without warning
+  for (let i = 0; i < 200 && !p.tasks().some((t) => t.status === "done"); i++) await new Promise((r) => setTimeout(r, 100));
+  const doneBefore = p.tasks().filter((t) => t.status === "done").map((t) => t.id);
+  assert.ok(doneBefore.length >= 1, "a task finished before the shutdown");
+  process.kill(-child.pid, "SIGKILL");
+  await new Promise((r) => setTimeout(r, 300));
+  // restart: the stale run is detected, interrupted tasks are requeued, finished ones are kept
+  const r = p.team(["start"]);
+  assert.equal(r.code, 0, r.out + r.err);
+  const ts = p.tasks();
+  for (const t of ts) assert.equal(t.status, "done", `${t.title}: ${t.status} ${t.blocked || t.note || ""}\n${r.out}`);
+  const builds = p.calls().filter((c) => c.role === "build" && !c.fix);
+  for (const id of doneBefore) assert.equal(builds.filter((c) => c.task === id).length, 1, `${id} was not built again`);
+  const integ = p.git("branch", "--list", "meshal/integration-*").stdout.trim().split("\n").map((b) => b.replace(/^[*+ ]+/, ""));
+  assert.equal(integ.length, 1, "the same integration branch continues");
+  assert.match(p.git("ls-tree", "-r", "--name-only", integ[0]).stdout, /src\/a\.js[\s\S]*src\/b\.js[\s\S]*src\/c\.js/);
+});
+
+test("interrupted between merge and status save: resume recovers the merged task instead of failing it (found by the shutdown test)", async () => {
+  const B = await import("../plugins/meshal-team/lib/board.mjs");
+  const p = teamProject("recover");
+  p.team(["add", "Module A", "--files", "src/a.js"]);
+  assert.equal(p.team(["start"]).code, 0);
+  const [a] = p.tasks();
+  assert.equal(a.status, "done");
+  // simulate the lost status write: the merge is on the integration branch, the board still says "doing"
+  B.update(p.dir, "test-crash", a.id, { status: "doing" });
+  const r = p.team(["start"]);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /already merged before the interruption; recovered/);
+  assert.equal(p.tasks()[0].status, "done");
+  assert.equal(p.calls().filter((c) => c.role === "build" && c.task === a.id).length, 1, "not built again");
+});
