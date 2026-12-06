@@ -62,11 +62,11 @@ test("Codex: enable before the owner trusts the folder, then update finishes the
     assert.equal(e.code, 0, e.out);
     assert.match(e.out, /does not load this project's settings yet/);
     fs.writeFileSync(path.join(home, "config.toml"), `[projects."${fs.realpathSync(dir)}"]\ntrust_level = "trusted"\n`); // the owner accepts "trust"
-    const u = m("update", "--target", "codex");
+    const u = m("update", "--target", "codex", "--to", "v1.2.0");
     assert.equal(u.code, 0, u.out);
     assert.doesNotMatch(u.out, /already on/);
     assert.match(u.out, /installed/);
     assert.match(spawnSync("codex", ["plugin", "list"], { cwd: dir, env, encoding: "utf8" }).stdout, /meshal-core@meshal\s+installed, enabled/);
-    assert.match(m("update", "--target", "codex").out, /already on v1\.2\.0/);
+    assert.match(m("update", "--target", "codex", "--to", "v1.2.0").out, /already on v1\.2\.0/);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
