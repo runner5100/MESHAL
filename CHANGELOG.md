@@ -1,6 +1,10 @@
 # Changelog
 
-## v1.3.0-dev (after the untagged v1.3.0 commit; real Claude and Codex runs)
+## v1.3.0 (2026-12-06)
+
+Claude Code and OpenAI Codex as one development team. Tested on Linux (cloud) and on the owner's Windows 11 machine (PowerShell 5.1, VS Code); evidence in `docs/evidence/`. Release notes: `docs/releases/v1.3.0.md`.
+
+### Since the first v1.3.0 commit (real runs, pilot phase, Windows)
 
 - meshal-team 1.0.1, fixes found by real runs (each with a test):
   - Codex token counts no longer double-count cached input and reasoning.
@@ -18,11 +22,11 @@
   - Windows: CLIs installed as npm `.cmd` shims start without a shell; prompts go through stdin (no command-line length limit); `taskkill /T` stops process trees; plugin folders are found correctly on Windows and in paths with spaces (meshal-core 1.3.1, persistent-project-memory 1.1.1, meshal-team 1.1.1); npm shims that point at a native `.exe` start it directly; memory stores file paths with `/` on every system; a run whose planning failed says so instead of pointing at an empty branch. `meshal enable` refuses the home folder, whose `.claude`/`.codex` settings would apply to every project. `meshal update --target codex` finishes an install that waited for Codex's "trust this project" (it used to answer "already on").
   - Windows acceptance test for the owner: `docs/WINDOWS-ACCEPTANCE.md` and `scripts/windows-acceptance.ps1`.
 
-## v1.3.0 (2026-12-05)
+### First v1.3.0 commit (2026-12-05, never tagged)
 
 Claude Code and OpenAI Codex as one development team. All 32 earlier plugins are kept; one new plugin (meshal-team), 33 in total.
 
-Not yet tested at release time: Windows/PowerShell, the VS Code extensions, and real Codex model runs (the Codex CLI plugin lifecycle was tested; model runs need the owner's Codex sign-in).
+At that commit Windows/PowerShell, the VS Code extensions and real Codex model runs were not yet tested; all three were tested before the tag (see above).
 
 - **Codex support with one source of truth:**
   - Codex reads the same marketplace, plugin manifests, skills (`.agents/skills`) and memory. Nothing is duplicated.
