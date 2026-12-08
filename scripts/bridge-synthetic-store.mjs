@@ -15,25 +15,41 @@ function longLocalDirectory(directory) {
   return resolved;
 }
 
-export function createSyntheticState(directory, namespace) {
+function assertSeparate(directory, reference) {
+  if (!reference) return;
+  for (const relative of [path.relative(directory, reference.root), path.relative(reference.root, directory)]) {
+    if (!path.isAbsolute(relative) && !relative.startsWith(".." + path.sep) && relative !== "..") {
+      throw new Error("Synthetic external reference must be outside the database directory");
+    }
+  }
+}
+
+export function createSyntheticState(directory, namespace, reference) {
   const target = path.resolve(directory);
   const parent = longLocalDirectory(path.dirname(target));
   const local = path.join(parent, path.basename(target));
+  assertSeparate(local, reference);
   fs.mkdirSync(local);
   const db = new DatabaseSync(path.join(local, stateName));
   try {
     db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
       CREATE TABLE checkpoint (id INTEGER PRIMARY KEY CHECK (id = 1), namespace TEXT NOT NULL, body TEXT NOT NULL,
         digest TEXT NOT NULL) STRICT;`);
-    const body = JSON.stringify({ version: 1, cursor: 0, tasks: {}, cooldowns: {}, audit: [] });
-    db.prepare("INSERT INTO checkpoint VALUES (1, ?, ?, ?)").run(namespace, body, digest(body));
+    const state = { version: 1, cursor: 0, tasks: {}, cooldowns: {}, audit: [] };
+    if (reference) state.referenceRequired = true;
+    const body = JSON.stringify(state);
+    const hash = digest(body);
+    if (reference) reference.advance(namespace, null, hash);
+    db.prepare("INSERT INTO checkpoint VALUES (1, ?, ?, ?)").run(namespace, body, hash);
   } finally {
     db.close();
   }
 }
 
-export function openSyntheticState(directory, namespace) {
-  const file = path.join(longLocalDirectory(directory), stateName);
+export function openSyntheticState(directory, namespace, reference) {
+  const local = longLocalDirectory(directory);
+  assertSeparate(local, reference);
+  const file = path.join(local, stateName);
   let db;
   try {
     const info = fs.lstatSync(file);
@@ -44,27 +60,37 @@ export function openSyntheticState(directory, namespace) {
     const read = db.prepare("SELECT namespace, body, digest FROM checkpoint WHERE id = 1");
     const write = db.prepare("UPDATE checkpoint SET body = ?, digest = ? WHERE id = 1");
     const readState = () => {
+      let state, row;
       try {
-        const row = read.get();
+        row = read.get();
         if (!row || row.namespace !== namespace || row.digest !== digest(row.body)) throw new Error();
-        const state = JSON.parse(row.body);
+        state = JSON.parse(row.body);
         if (state.version !== 1 || !Number.isSafeInteger(state.cursor) || state.cursor < 0 ||
             !state.tasks || !state.cooldowns || !Array.isArray(state.audit)) throw new Error();
-        return state;
       } catch {
         throw new Error("Missing, damaged or unexpected synthetic checkpoint");
       }
+      if ((state.referenceRequired === true) !== Boolean(reference)) {
+        throw new Error("Synthetic external checkpoint does not match");
+      }
+      reference?.assertCurrent(namespace, row.digest);
+      return { state, hash: row.digest };
     };
     readState();
     return {
-      read: readState,
+      externalReference: reference,
+      read: () => readState().state,
       update(change) {
         db.exec("BEGIN IMMEDIATE");
         try {
-          const state = readState();
+          const { state, hash } = readState();
           const result = change(state);
           const body = JSON.stringify(state);
-          write.run(body, digest(body));
+          const next = digest(body);
+          if (next !== hash) {
+            write.run(body, next);
+            reference?.advance(namespace, hash, next);
+          }
           db.exec("COMMIT");
           return result;
         } catch (error) {
@@ -74,8 +100,9 @@ export function openSyntheticState(directory, namespace) {
       },
       close() { db.close(); },
     };
-  } catch {
+  } catch (error) {
     db?.close();
+    if (error.message === "Synthetic external checkpoint does not match") throw error;
     throw new Error("Missing, damaged or unexpected synthetic checkpoint");
   }
 }

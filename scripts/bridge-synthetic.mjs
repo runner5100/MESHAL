@@ -31,7 +31,15 @@ function phase(state, task, status, at) {
 function blockFailedChecks(state, task, at) {
   task.blockedReason = "failed-checks";
   audit(state, at, task.issueId, task.blockedReason);
+  flagLegacyResult(state, task, at);
   return phase(state, task, "blocked", at);
+}
+
+function flagLegacyResult(state, task, at) {
+  if (task.pending?.phase === "result" && !task.intervention) {
+    task.intervention = "legacy-result-needs-operator";
+    audit(state, at, task.issueId, task.intervention);
+  }
 }
 
 function sameTask(a, b) {
@@ -79,9 +87,10 @@ async function boundedCall(action, timeout) {
   }
 }
 
-export function createSyntheticCoordinator({ store, policy, ports, now = Date.now, fault = () => {}, timeoutMs = 2000 }) {
+export function createSyntheticCoordinator({ store, policy, ports, c1, now = Date.now, fault = () => {}, timeoutMs = 2000 }) {
   const ids = [policy.repositoryId, policy.submitterId, policy.ownerId, policy.publisherId, ...models.map((m) => policy.actors[m])];
-  if (ports.mode !== "synthetic-fixtures" || ids.some((value) => !id(value)) ||
+  if (ports.mode !== (c1 ? "synthetic-c1-fixtures" : "synthetic-fixtures") ||
+      Boolean(c1) !== Boolean(store.externalReference) || ids.some((value) => !id(value)) ||
       new Set(ids.slice(1)).size !== ids.length - 1 || !Array.isArray(policy.issues) || !policy.issues.length ||
       policy.issues.length > maxTasks || !policy.issues.every(id) || !id(timeoutMs) || timeoutMs > 2000) {
     throw new Error("Synthetic coordinator requires a bounded private fixture policy");
@@ -104,10 +113,84 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
         !policy.issues.includes(issue.id) || issue.edited !== false || issue.state !== "open") return null;
     const proof = await call((signal) => ports.authority.source(issue.id, signal));
     // Distinguish a timed-out authority from a checked but unverified source.
-    return proof === undefined ? undefined : readCandidate(issue, proof, policy);
+    if (proof === undefined) return undefined;
+    if (c1 && proof?.issuer !== "submission-fixture") return null;
+    return readCandidate(issue, proof, policy);
+  }
+
+  function ingest(state, issueId, received, rejection) {
+    const task = state.tasks[issueId];
+    if (task && (!received || !sameTask(task, received))) {
+      if (!terminal(task)) phase(state, task, "blocked", now());
+      audit(state, now(), issueId, "issue-changed");
+      return;
+    }
+    if (task) return;
+    if (!received) {
+      audit(state, now(), issueId, rejection);
+      return;
+    }
+    if (Object.values(state.tasks).some((t) => t.sourceId === received.sourceId ||
+        t.digest === received.digest || t.request.id === received.request.id)) {
+      audit(state, now(), issueId, "rejected-duplicate");
+      return;
+    }
+    state.tasks[issueId] = { ...received, status: "received", claim: null, attempts: 0,
+      reviewAttempts: 0, executors: [], pending: null, artifact: null, review: null, receipt: null, result: null };
+    audit(state, now(), issueId, "received");
+  }
+
+  async function readDirect(issueId) {
+    if (store.read().directRetryAt > now()) return { status: "rate-limited" };
+    const observation = await call((signal) => c1.readIssue(issueId, signal));
+    if (observation?.status === "rate-limited") {
+      checkpoint("direct-rate-limit", (state) => {
+        const at = now();
+        const retryAt = id(observation.retryAt) && observation.retryAt > at ? observation.retryAt : at + overlapMs;
+        state.directRetryAt = Math.max(state.directRetryAt ?? 0, retryAt);
+        audit(state, at, issueId, "direct-rate-limited");
+      });
+    }
+    return observation ?? { status: "unavailable" };
+  }
+
+  async function scanDirect() {
+    let accessible = false;
+    let incomplete = false;
+    for (const issueId of policy.issues) {
+      if (await call((signal) => ports.authority.control(issueId, signal)) !== "allow") continue;
+      if (!accessible) {
+        if (store.read().directRetryAt > now()) return "rate-limited";
+        if (!await inboxOK()) return "inbox-unavailable";
+        accessible = true;
+      }
+      const observation = await readDirect(issueId);
+      if (observation.status === "rate-limited") return "rate-limited";
+      const issue = observation.issue;
+      if (observation.status !== "observed" || !id(issue.updatedAt) || issue.updatedAt > now()) {
+        store.update((state) => audit(state, now(), issueId, "direct-issue-unavailable"));
+        incomplete = true;
+        continue;
+      }
+      const received = await candidate(issue);
+      if (received === undefined) {
+        store.update((state) => audit(state, now(), issueId, "scan-origin-unavailable"));
+        incomplete = true;
+        continue;
+      }
+      checkpoint("direct-checkpoint", (state) => {
+        const cursors = state.directCursors ??= {};
+        // Equal timestamps can carry different bodies. Never skip them on the timestamp alone.
+        if (issue.updatedAt < (cursors[issueId] ?? 0)) return;
+        ingest(state, issueId, received, "rejected-request-or-origin");
+        cursors[issueId] = issue.updatedAt;
+      });
+    }
+    return !accessible ? "stopped" : incomplete ? "direct-incomplete" : "scanned";
   }
 
   async function scan() {
+    if (c1) return scanDirect();
     const deadline = performance.now() + scanTimeoutMs;
     if (!await inboxOK()) return "inbox-unavailable";
     const after = Math.max(0, store.read().cursor - overlapMs);
@@ -152,25 +235,7 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
     }
     return checkpoint("scan-checkpoint", (state) => {
       for (const [issueId, received] of found) {
-        const task = state.tasks[issueId];
-        if (task && (!received || !sameTask(task, received))) {
-          if (!terminal(task)) phase(state, task, "blocked", now());
-          audit(state, now(), issueId, "issue-changed");
-          continue;
-        }
-        if (task) continue;
-        if (!received) {
-          audit(state, now(), issueId, conflicts.has(issueId) ? "rejected-conflicting-pages" : "rejected-request-or-origin");
-          continue;
-        }
-        if (Object.values(state.tasks).some((t) => t.sourceId === received.sourceId ||
-            t.digest === received.digest || t.request.id === received.request.id)) {
-          audit(state, now(), issueId, "rejected-duplicate");
-          continue;
-        }
-        state.tasks[issueId] = { ...received, status: "received", claim: null, attempts: 0,
-          reviewAttempts: 0, executors: [], pending: null, artifact: null, review: null, receipt: null, result: null };
-        audit(state, now(), issueId, "received");
+        ingest(state, issueId, received, conflicts.has(issueId) ? "rejected-conflicting-pages" : "rejected-request-or-origin");
       }
       state.cursor = Math.max(state.cursor, cursor);
       return "scanned";
@@ -181,13 +246,18 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
     const control = await call((signal) => ports.authority.control(task.issueId, signal));
     if (control === "revoked") return "owner-revoked";
     if (control !== "allow") return "stopped";
+    if (c1 && store.read().directRetryAt > now()) return "inbox-unavailable";
     if (!await inboxOK()) return "inbox-unavailable";
-    const issue = await call((signal) => ports.github.issue(task.issueId, signal));
+    const issue = c1 ? (await readDirect(task.issueId)).issue : await call((signal) => ports.github.issue(task.issueId, signal));
     if (issue === undefined) return "inbox-unavailable";
+    if (c1 && (issue.updatedAt < (store.read().directCursors?.[task.issueId] ?? 0) || issue.updatedAt > now())) {
+      return "inbox-unavailable";
+    }
     const current = await candidate(issue);
     if (current === undefined) return "origin-unavailable";
     if (!sameTask(current, task) || current.issueId !== task.issueId) return "issue-changed";
     const owner = await call((signal) => ports.authority.owner(task.issueId, signal));
+    if (c1 && owner?.issuer !== "owner-fixture") return "waiting-approval";
     return ownerAuthorizes(task, owner, policy, now()) ? "allowed" : "waiting-approval";
   }
 
@@ -195,6 +265,7 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
     const evidence = await call((signal) => ports.authority.subscription(provider, signal));
     if (evidence?.verified !== true || evidence.auth !== "subscription" || evidence.extraPaid !== false ||
         evidence.actorId !== policy.actors[provider] || !fixtureIdentifier(evidence.identity) || !id(evidence.generation)) return null;
+    if (c1 && (evidence.issuer !== "subscription-fixture" || !id(evidence.expiresAt) || evidence.expiresAt <= now())) return null;
     return { provider, identity: evidence.identity, actorId: evidence.actorId, generation: evidence.generation };
   }
 
@@ -250,9 +321,14 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
       return phase(state, task, status, now());
     });
     const task = read();
-    if (task.artifact?.failed > 0) return save("status", (saved, state) => blockFailedChecks(state, saved, now()));
+    if (task.artifact?.failed > 0 || task.progress?.failed > 0) {
+      return save("status", (saved, state) => blockFailedChecks(state, saved, now()));
+    }
     const decision = await authorize(task);
     if (decision !== "allowed") return wait(decision);
+    const reviewerProven = (actor) => call((signal) => c1.reviewer(task, actor, signal));
+    const recordedReviewer = task.reviewIdentity && { ...task.review, identity: task.reviewIdentity };
+    if (c1 && task.review && (!recordedReviewer || !await reviewerProven(recordedReviewer))) return wait("awaiting-review");
     if (["received", "waiting-approval"].includes(task.status)) wait("ready");
 
     let operation = task.pending;
@@ -265,7 +341,9 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
         if ((review ? task.reviewAttempts : task.attempts) >= maxAttempts) return wait(review ? "awaiting-review" : "attempts-exhausted");
         const { agent, status } = await route(task, review);
         if (!agent) return wait(status);
-        const snapshot = await call((signal) => ports.files(task.request.revision, structuredClone(task.request.scope), signal));
+        if (c1 && review && !await reviewerProven(agent)) return wait("awaiting-review");
+        const snapshot = await call((signal) => c1 ? c1.scope(task, signal) :
+          ports.files(task.request.revision, structuredClone(task.request.scope), signal));
         const files = scopedInput(task.request.scope, snapshot);
         if (!files) return wait("scope-mismatch");
         const stage = review ? "review" : "execute";
@@ -300,15 +378,22 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
       reply = await call((signal) => port.lookup(structuredClone(operation), signal));
     } else {
       fault(`before-${operation.phase}-effect`);
+      // C1 needs an explicit external observation before any dispatch, even on a fresh intent.
+      if (c1) reply = await call((signal) => port.lookup(structuredClone(operation), signal));
       const current = await authorize(read());
       if (current !== "allowed") return wait(current);
       if (operation.provider) {
         const unavailable = await availableForDispatch(operation);
         if (unavailable) return wait(operation.phase === "review" ? "awaiting-review" : unavailable);
       }
+      if (c1 && operation.phase === "review" && !await reviewerProven(operation)) return wait("awaiting-review");
+      if (c1 && operation.phase === "result" &&
+          (!recordedReviewer || !await reviewerProven(recordedReviewer))) return wait("awaiting-review");
       read();
-      reply = await call((signal) => port.perform(structuredClone(operation), input, signal));
-      fault(`after-${operation.phase}-effect`);
+      if (!c1 || (c1.notObserved(reply, operation) && c1.reserve(operation))) {
+        reply = await call((signal) => port.perform(structuredClone(operation), input, signal));
+        fault(`after-${operation.phase}-effect`);
+      }
     }
 
     if (!operation.provider) {
@@ -325,6 +410,7 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
     const lostProgress = result?.passed !== undefined &&
       (result.passed < (task.progress?.passed ?? 0) || result.failed < (task.progress?.failed ?? 0));
     if (!result || lostProgress) return wait(operation.phase === "review" ? "awaiting-review" : "needs-reconciliation");
+    if (c1 && operation.phase === "review" && !await reviewerProven(operation)) return wait("awaiting-review");
     return save(operation.phase === "execute" ? "artifact" : "review-checkpoint", (saved, state) => {
       saved.pending = null;
       audit(state, now(), issueId, `worker-${result.status}`, operation.actorId);
@@ -339,6 +425,7 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
       if (result.status === "approved" || result.status === "changes-requested") {
         saved.review = { provider: operation.provider, actorId: operation.actorId, verdict: result.status,
           artifactDigest: operation.artifactDigest };
+        if (c1) saved.reviewIdentity = operation.identity;
         return phase(state, saved, result.status === "approved" ? "reviewed" : "blocked", now());
       }
       const limits = state.cooldowns[operation.provider] ??= {};
@@ -350,6 +437,7 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
       if (!previous || operation.generation >= previous.generation) {
         limits[result.status] = { generation: operation.generation, resetAt };
       }
+      if (evidence?.failed > 0) return blockFailedChecks(state, saved, now());
       return phase(state, saved, operation.phase === "review" ? "awaiting-review" :
         result.status === "auth-failed" ? "waiting-auth" : "waiting-quota", now());
     });
@@ -357,6 +445,14 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
 
   async function step(issueId) {
     if (!policy.issues.includes(issueId)) return "not-allowed";
+    if (c1) {
+      const task = store.read().tasks[issueId];
+      if (task?.status === "blocked" && task.blockedReason === "failed-checks" &&
+          task.pending?.phase === "result" && !task.intervention) {
+        checkpoint("legacy-result-intervention", (state) => flagLegacyResult(state, state.tasks[issueId], now()));
+        return "blocked";
+      }
+    }
     const token = checkpoint("claim", (state) => claimTask(state, issueId, now()));
     if (!token) return "unavailable";
     const status = await advance(issueId, token);
