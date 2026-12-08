@@ -28,27 +28,27 @@ export function runProtectedPreview({ settings, state, ownerKey, approval, getKe
   });
 }
 
+export function readPreviewPrivateKey() {
+  const bytes = Buffer.alloc(16385);
+  try {
+    let length = 0;
+    while (length < bytes.length) {
+      const count = fs.readSync(0, bytes, length, bytes.length - length, null);
+      if (!count) break;
+      length += count;
+    }
+    if (!length || length === bytes.length) throw new Error("Invalid protected input");
+    return createPrivateKey(bytes.subarray(0, length));
+  } finally { bytes.fill(0); }
+}
+
 if (import.meta.main) {
   try {
     if (process.platform !== "win32" || process.argv.length !== 4 || process.stdin.isTTY) throw new Error("Invalid launch");
     const [protectedRoot, state] = process.argv.slice(2);
     if (![protectedRoot, state].every((file) => path.isAbsolute(file))) throw new Error("Invalid paths");
     let key;
-    const getKey = () => {
-      if (key) return key;
-      const bytes = Buffer.alloc(16385);
-      try {
-        let length = 0;
-        while (length < bytes.length) {
-          const count = fs.readSync(0, bytes, length, bytes.length - length, null);
-          if (!count) break;
-          length += count;
-        }
-        if (!length || length === bytes.length) throw new Error("Invalid protected input");
-        key = createPrivateKey(bytes.subarray(0, length));
-        return key;
-      } finally { bytes.fill(0); }
-    };
+    const getKey = () => key ??= readPreviewPrivateKey();
     const result = await runProtectedPreview({ settings: path.join(protectedRoot, "config.json"), state, getKey,
       ownerKey: fs.readFileSync(path.join(protectedRoot, "owner-public.pem")),
       approval: JSON.parse(fs.readFileSync(path.join(protectedRoot, "approval.json"), "utf8")) });

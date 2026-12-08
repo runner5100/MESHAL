@@ -2,7 +2,7 @@
 $BridgeAdmin = 'S-1-5-32-544'
 $BridgeSystem = 'S-1-5-18'
 $BridgeTrustedInstaller = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
-$BridgeForbiddenGroups = @($BridgeAdmin, 'S-1-5-32-547', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551')
+$BridgeForbiddenGroups = @($BridgeAdmin, 'S-1-5-32-547', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551', 'S-1-5-32-578')
 $BridgeRx = 0x1200a9
 $BridgeModify = 0x1301bf
 $BridgeFull = 0x1f01ff
@@ -27,8 +27,8 @@ function Get-BridgePaths {
 }
 
 function Assert-BridgeSafePath([string]$Path) {
-    if ($Path -notmatch '^[A-Za-z]:\\' -or [IO.Path]::GetFullPath($Path) -cne $Path -or
-        $Path.Substring(2) -match '[:%"<>|?*\x00-\x1f]' -or ($Path.Substring(3) -split '\\' | Where-Object { $_ -match '[. ]$' })) {
+    if ($Path -notmatch '^[A-Za-z]:\\' -or $Path.Substring(2) -match '[:%"<>|?*\x00-\x1f]' -or
+        ($Path.Substring(3) -split '\\' | Where-Object { $_ -match '[. ]$' }) -or [IO.Path]::GetFullPath($Path) -cne $Path) {
         throw 'Expected a canonical absolute local path.'
     }
     $volume = [IO.DriveInfo]::new($Path.Substring(0, 3))
@@ -54,7 +54,7 @@ function Assert-BridgeAcl([string]$Sddl, [string]$ServiceSid, [int]$ServiceMask,
         $mask = $entry.AccessMask
         if ($TaskObject -and $mask -eq 0x10000000) { $mask = $BridgeFull }
         if ($entry.AceType -ne 'AccessAllowed' -or
-            ($entry.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly) -or
+            ([int]$entry.AceFlags -band [int][Security.AccessControl.AceFlags]::InheritOnly) -or
             !$expected.ContainsKey($entry.SecurityIdentifier.Value) -or
             $mask -ne $expected[$entry.SecurityIdentifier.Value]) { throw 'Unexpected ACL rights.' }
         $expected.Remove($entry.SecurityIdentifier.Value)
@@ -70,7 +70,7 @@ function Assert-BridgeAncestorAcl([string]$Sddl) {
     foreach ($ace in $descriptor.DiscretionaryAcl) {
         if ($ace -isnot [Security.AccessControl.QualifiedAce]) { throw 'Unsupported ancestor ACE.' }
         if ($ace.SecurityIdentifier.Value -notin $trusted -and $ace.AceQualifier -eq 'AccessAllowed' -and
-            !($ace.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly) -and
+            !([int]$ace.AceFlags -band [int][Security.AccessControl.AceFlags]::InheritOnly) -and
             ($ace.AccessMask -band $replacement)) { throw 'Untrusted ancestor rights can replace a protected path.' }
     }
 }
@@ -88,9 +88,24 @@ function Assert-BridgeStandardTokenText([string]$Groups, [string]$Privileges) {
     foreach ($entry in $sidMatches) {
         if ($entry.Value -in $BridgeForbiddenGroups) { throw 'Privileged group present in effective token.' }
     }
-    if ($Privileges -match '\bSe(Debug|Backup|Restore|TakeOwnership|Tcb|CreateToken|LoadDriver|AssignPrimaryToken|Impersonate)Privilege\b') {
+    if ($Privileges -match '\bSe(Debug|Backup|Restore|TakeOwnership|Tcb|CreateToken|LoadDriver|AssignPrimaryToken|Impersonate|ManageVolume|Relabel|Security|SystemEnvironment|TrustedCredManAccess)Privilege\b') {
         throw 'Privileged right present in effective token.'
     }
+}
+
+function Test-BridgeLocalMembership([string]$AccountSid, [hashtable]$LocalGroups, [scriptblock]$Members) {
+    $remaining = [Collections.Generic.Queue[string]]::new()
+    $seen = [Collections.Generic.HashSet[string]]::new()
+    foreach ($root in $BridgeForbiddenGroups) { if ($LocalGroups.ContainsKey($root)) { $remaining.Enqueue($root) } }
+    while ($remaining.Count) {
+        $group = $remaining.Dequeue()
+        if (!$seen.Add($group)) { continue }
+        foreach ($member in (& $Members $LocalGroups[$group])) {
+            if ($member -eq $AccountSid) { return $true }
+            if ($LocalGroups.ContainsKey($member)) { $remaining.Enqueue($member) }
+        }
+    }
+    return $false
 }
 
 function Assert-BridgeStandardToken([string]$ExpectedSid) {
@@ -124,6 +139,46 @@ function Read-BridgeReviewedJson([string]$Path, [string]$Hash) {
         $reader = [IO.StreamReader]::new($stream, [Text.UTF8Encoding]::new($false, $true))
         try { $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
     } finally { $stream.Dispose() }
+}
+
+function Get-BridgeByteSha256([byte[]]$Bytes) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-', '') }
+    finally { $sha.Dispose() }
+}
+
+function Get-BridgeSignedSourceSha256([byte[]]$Bytes) {
+    $reader = [IO.StreamReader]::new([IO.MemoryStream]::new($Bytes), [Text.UTF8Encoding]::new($false, $true), $true)
+    try { $text = $reader.ReadToEnd().Replace("`r`n", "`n") }
+    finally { $reader.Dispose() }
+    $trailer = [regex]::Match($text, '(?m)^# SIG # Begin signature block\n(?:# [A-Za-z0-9+/=]+\n)+# SIG # End signature block\n*\z')
+    if (!$trailer.Success -or $trailer.Index -eq 0 -or ($text.Substring(0, $trailer.Index) -match '(?m)^# SIG # (Begin|End) signature block')) {
+        throw 'Unexpected PowerShell signature trailer.'
+    }
+    $source = $text.Substring(0, $trailer.Index).TrimEnd([char]10) + "`n"
+    Get-BridgeByteSha256 ([Text.Encoding]::UTF8.GetBytes($source))
+}
+
+function Assert-BridgeSigner($Signature, [string]$SignerCertificateSha256) {
+    if ($SignerCertificateSha256 -notmatch '^[a-fA-F0-9]{64}$' -or $Signature.Status -ne 'Valid' -or
+        $Signature.SignatureType -ne 'Authenticode' -or !$Signature.SignerCertificate -or
+        (Get-BridgeByteSha256 $Signature.SignerCertificate.RawData) -ine $SignerCertificateSha256) {
+        throw 'PowerShell signer certificate does not match the external review.'
+    }
+}
+
+function Get-BridgeVerifiedScriptSha256([string]$Path, [string]$ReviewedSourceSha256, [string]$SignerCertificateSha256) {
+    Assert-BridgeSafePath $Path
+    if ($ReviewedSourceSha256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Reviewed PowerShell source hash required.' }
+    $file = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
+    try {
+        if ($file.Length -gt 1048576) { throw 'Signed PowerShell file exceeds the reviewed size limit.' }
+        $copy = [IO.MemoryStream]::new()
+        try { $file.CopyTo($copy); $bytes = $copy.ToArray() } finally { $copy.Dispose() }
+        if ((Get-BridgeSignedSourceSha256 $bytes) -ine $ReviewedSourceSha256) { throw 'Signed PowerShell source differs from the review.' }
+        Assert-BridgeSigner (Get-AuthenticodeSignature -Content $bytes -SourcePathOrExtension '.ps1') $SignerCertificateSha256
+        Get-BridgeByteSha256 $bytes
+    } finally { $file.Dispose() }
 }
 
 function Initialize-BridgeNativeChecks {
@@ -182,17 +237,23 @@ function Assert-BridgeHandleDenied([string]$Path, [uint32]$Access) {
     if ($result -ne 5) { throw 'Fixture access check inconclusive.' }
 }
 
-function Assert-BridgePolicyReview($Policy, $Manifest, [string]$ConfigSha256, [string]$OwnerPublicKeySha256, [string]$NodeReleaseSha256) {
-    foreach ($pin in $ConfigSha256, $OwnerPublicKeySha256, $NodeReleaseSha256) {
+function Assert-BridgePolicyReview($Policy, $Manifest, [string]$ConfigSha256, [string]$OwnerPublicKeySha256, [string]$NodeReleaseSha256, [string]$SignerCertificateSha256) {
+    foreach ($pin in $ConfigSha256, $OwnerPublicKeySha256, $NodeReleaseSha256, $SignerCertificateSha256) {
         if ($pin -notmatch '^[A-Fa-f0-9]{64}$') { throw 'External configuration hashes required.' }
     }
     if ($Policy.config.'config.json' -ine $ConfigSha256 -or $Policy.config.'owner-public.pem' -ine $OwnerPublicKeySha256 -or
-        $Policy.config.'node-release.json' -ine $NodeReleaseSha256) { throw 'Policy differs from external configuration review.' }
+        $Policy.config.'node-release.json' -ine $NodeReleaseSha256 -or $Policy.signerCertificateSha256 -ine $SignerCertificateSha256) {
+        throw 'Policy differs from external configuration or signer review.'
+    }
     $names = @(Get-BridgePayload)
     if (@($Manifest.PSObject.Properties.Name).Count -ne $names.Count -or
-        @($Policy.runtime.PSObject.Properties.Name).Count -ne ($names.Count + 1)) { throw 'Unexpected reviewed manifest entries.' }
+        @($Policy.runtime.PSObject.Properties.Name).Count -ne ($names.Count + 1) -or
+        @($Policy.scriptSource.PSObject.Properties.Name).Count -ne @($names | Where-Object { $_.EndsWith('.ps1') }).Count) {
+        throw 'Unexpected reviewed manifest entries.'
+    }
     foreach ($name in $names) {
-        if ($Manifest.$name -notmatch '^[A-Fa-f0-9]{64}$' -or $Manifest.$name -ine $Policy.runtime.$name) {
+        $sourceHash = if ($name.EndsWith('.ps1')) { $Policy.scriptSource.$name } else { $Policy.runtime.$name }
+        if ($Manifest.$name -notmatch '^[A-Fa-f0-9]{64}$' -or $Manifest.$name -ine $sourceHash -or $Policy.runtime.$name -notmatch '^[a-fA-F0-9]{64}$') {
             throw 'Policy differs from external payload review.'
         }
     }
@@ -251,7 +312,9 @@ function Assert-BridgeInstalledBoundary([hashtable]$Paths, $Policy) {
         $file = Join-Path $Paths.Runtime $name
         Assert-BridgeSafePath $file
         Assert-BridgeAcl (Get-Acl -LiteralPath $file).Sddl $sid $BridgeRx $false
-        if ($Policy.runtime.$name -notmatch '^[A-Fa-f0-9]{64}$' -or (Get-FileHash -LiteralPath $file).Hash -ine $Policy.runtime.$name) {
+        $digest = if ($name.EndsWith('.ps1')) { Get-BridgeVerifiedScriptSha256 $file $Policy.scriptSource.$name $Policy.signerCertificateSha256 }
+        else { (Get-FileHash -LiteralPath $file).Hash }
+        if ($Policy.runtime.$name -notmatch '^[A-Fa-f0-9]{64}$' -or $digest -ine $Policy.runtime.$name) {
             throw 'Runtime pin mismatch.'
         }
     }
@@ -355,11 +418,11 @@ function Assert-BridgeTaskDocument([string]$Xml, [string]$ExpectedXml) {
         $node = $nodes[0]
         if ($optional[$name] -is [hashtable]) {
             $defaults = $optional[$name]
-            if ($node.ChildNodes.Count -ne $defaults.Count) { throw 'Unexpected task definition.' }
-            foreach ($field in $defaults.Keys) {
-                $values = $node.SelectNodes("t:$field", $ns)
-                if ($values.Count -ne 1 -or $values[0].Attributes.Count -or $values[0].ChildNodes.Count -ne 1 -or
-                    $values[0].FirstChild.NodeType -ne 'Text' -or $values[0].InnerText -cne $defaults[$field]) { throw 'Unexpected task definition.' }
+            $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach ($field in $node.ChildNodes) {
+                if ($field.LocalName -cnotin $defaults.Keys -or !$seen.Add($field.LocalName) -or
+                    $field.NamespaceURI -cne $node.NamespaceURI -or $field.Attributes.Count -or $field.ChildNodes.Count -ne 1 -or
+                    $field.FirstChild.NodeType -ne 'Text' -or $field.InnerText -cne $defaults[$field.LocalName]) { throw 'Unexpected task definition.' }
             }
         } elseif ($node.ChildNodes.Count -ne 1 -or $node.FirstChild.NodeType -ne 'Text' -or $node.InnerText -cne $optional[$name]) { throw 'Unexpected task definition.' }
         [void]$node.ParentNode.RemoveChild($node)
@@ -394,4 +457,30 @@ function New-BridgeChild([hashtable]$Paths) {
     $info.EnvironmentVariables['PATH'] = $system
     $info.Arguments = '--no-addons --use-bundled-ca "{0}" "{1}" "{2}"' -f (Join-Path $Paths.Runtime 'scripts\bridge\protected-preview.mjs'), $Paths.Config, $Paths.State
     return $info
+}
+
+function Invoke-BridgeChildWithKey([string]$KeyPath, [Diagnostics.ProcessStartInfo]$StartInfo, [scriptblock]$VerifyKey) {
+    $key = $null
+    $child = $null
+    try {
+        & $VerifyKey
+        # Deny write/delete sharing while checking metadata and streaming to the child.
+        $key = [IO.File]::Open($KeyPath, 'Open', 'Read', 'Read')
+        & $VerifyKey
+        if ($key.Length -lt 1 -or $key.Length -gt 16384) { throw 'Unexpected key handle.' }
+        $child = [Diagnostics.Process]::Start($StartInfo)
+        $pipe = $child.StandardInput.BaseStream
+        $buffer = [byte[]]::new(16384)
+        try {
+            while (($length = $key.Read($buffer, 0, $buffer.Length)) -gt 0) { $pipe.Write($buffer, 0, $length) }
+        } finally {
+            [Array]::Clear($buffer, 0, $buffer.Length)
+            $pipe.Dispose()
+        }
+        if (!$child.WaitForExit(120000)) { throw 'Preview timeout.' }
+        $child.ExitCode
+    } finally {
+        if ($key) { $key.Dispose() }
+        if ($child) { try { if (!$child.HasExited) { $child.Kill() } } finally { $child.Dispose() } }
+    }
 }

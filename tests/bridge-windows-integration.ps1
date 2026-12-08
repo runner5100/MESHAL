@@ -7,6 +7,7 @@ param(
     [string]$WorkerSid,
     [string]$SignedProbe,
     [string]$SignedBoundary,
+    [string]$SignerCertificateSha256,
     [switch]$ApprovedDisposableVm
 )
 $ErrorActionPreference = 'Stop'
@@ -35,6 +36,7 @@ if ($Mode -eq 'HostSmoke') {
     $fixture = Join-Path $temp 'owned-fixture'
     $file = Join-Path $fixture 'acl-fixture.txt'
     $policyFile = Join-Path $fixture 'reviewed-policy.json'
+    $signedFile = Join-Path $fixture 'signature-fixture.ps1'
     $stub = Join-Path $temp 'Microsoft.PowerShell.Management'
     $stubManifest = Join-Path $stub 'Microsoft.PowerShell.Management.psd1'
     New-BridgeAtomicDirectory $temp $null
@@ -68,6 +70,13 @@ if ($Mode -eq 'HostSmoke') {
         try { $null = Read-BridgeReviewedJson $policyFile $reviewedHash } catch { $rejected = $_.Exception.Message -match 'SHA-256 mismatch' }
         if (!$rejected) { throw 'Rewritten policy was accepted with prior review hash.' }
         'HOST_EXTERNAL_POLICY_DIGEST_OK'
+        $signatureSource = "'inert fixture'`n"
+        [IO.File]::WriteAllText($signedFile, ($signatureSource + "# SIG # Begin signature block`n# AAAA`n# SIG # End signature block`n"))
+        $rejected = $false
+        try { $null = Get-BridgeVerifiedScriptSha256 $signedFile (Get-BridgeByteSha256 ([Text.Encoding]::UTF8.GetBytes($signatureSource))) ('a' * 64) }
+        catch { $rejected = $_.Exception.Message -match 'signer certificate' }
+        if (!$rejected) { throw 'Native Authenticode did not reject the inert signature trailer.' }
+        'HOST_NATIVE_AUTHENTICODE_REJECTS_INVALID_SIGNATURE'
 
         New-BridgeAtomicDirectory $stub $null
         [IO.File]::WriteAllText($stubManifest, "@{ ModuleVersion = '999.0.0'; FunctionsToExport = @(); CmdletsToExport = @(); AliasesToExport = @() }")
@@ -81,7 +90,8 @@ if ($Mode -eq 'HostSmoke') {
             'HOST_POWERSHELL_51_MODULE_ALLOWLIST_OK'
         } finally { $env:PSModulePath = $oldModules }
 
-        $folder = (Get-Scheduler).GetFolder('\')
+        $scheduler = Get-Scheduler
+        $folder = $scheduler.GetFolder('\')
         $xml = New-BridgeLabTaskXml (Get-BridgePaths) $sid.Value $fixture
         Assert-BridgeTaskDocument $xml (New-BridgeLabTaskXml (Get-BridgePaths) $sid.Value $fixture)
         [void]$folder.RegisterTask(('MESHAL-XML-' + [Guid]::NewGuid()), $xml, 1, $null, $null, 0, $null)
@@ -91,11 +101,24 @@ if ($Mode -eq 'HostSmoke') {
         $xml = New-BridgeTaskXml $previewPaths $sid.Value ('a' * 64)
         [void]$folder.RegisterTask(('MESHAL-XML-' + [Guid]::NewGuid()), $xml, 1, $null, $null, 0, $null)
         'HOST_PREVIEW_XML_VALIDATION_ONLY_OK'
+        $definition = $scheduler.NewTask(0)
+        $definition.XmlText = $xml
+        Assert-BridgeTaskDocument $definition.XmlText $xml
+        'HOST_NATIVE_TASK_XML_ROUNDTRIP_OK'
+        $factoryTask = $scheduler.GetFolder('\Microsoft\Windows\Defrag').GetTask('ScheduledDefrag')
+        $exported = [xml]$factoryTask.Xml
+        $idle = $exported.Task.Settings.IdleSettings
+        if (!$idle) { throw 'No default IdleSettings found in the read-only Windows task export.' }
+        [xml]$candidate = $xml
+        [void]$candidate.Task.Settings.AppendChild($candidate.ImportNode($idle, $true))
+        Assert-BridgeTaskDocument $candidate.OuterXml $xml
+        'HOST_REGISTERED_TASK_IDLE_FRAGMENT_OK'
     } finally {
         [IO.File]::Delete($stubManifest)
         if ([IO.Directory]::Exists($stub)) { [IO.Directory]::Delete($stub) }
         [IO.File]::Delete($file)
         [IO.File]::Delete($policyFile)
+        [IO.File]::Delete($signedFile)
         if ([IO.Directory]::Exists($fixture)) { [IO.Directory]::Delete($fixture) }
         [IO.Directory]::Delete($temp)
     }
@@ -136,11 +159,7 @@ function Set-LabOwner([string]$Path) {
 }
 
 function Assert-SignedFixture([string]$File, [string]$Reference) {
-    Assert-BridgeSafePath $File
-    if ((Get-AuthenticodeSignature -LiteralPath $File).Status -ne 'Valid') { throw 'A reviewed, trusted fixture signature is required.' }
-    $text = [IO.File]::ReadAllText($File).Replace("`r`n", "`n")
-    $body = ($text -split '(?m)^# SIG # Begin signature block$', 2)[0].TrimEnd()
-    if ($body -cne [IO.File]::ReadAllText($Reference).Replace("`r`n", "`n").TrimEnd()) { throw 'Signed fixture source differs from this checkout.' }
+    $null = Get-BridgeVerifiedScriptSha256 $File (Get-FileHash -LiteralPath $Reference).Hash $SignerCertificateSha256
 }
 
 if ($Mode -in 'Prepare', 'OwnerRun', 'Cleanup') {
