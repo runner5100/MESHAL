@@ -41,12 +41,12 @@ function readHeartbeat(file) {
 
 export async function runCommand(mode, {
   directory = stateDirectory,
+  configPath = path.join(directory, "config.json"),
   connect = (config, options) => createGitHubApp(config, { ...options, signJwt: signLocalAppJwt }),
   emit = () => {},
   interrupted = () => false,
 } = {}) {
   const heartbeatFile = path.join(directory, "heartbeat.json");
-  const configPath = path.join(directory, "config.json");
   const flag = (name) => path.join(directory, `${name}.flag`);
   const lock = path.join(directory, "worker.lock");
   const paused = () => {

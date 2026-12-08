@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, verify } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign, verify } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { signLocalAppJwt } from "../scripts/bridge/app-signer.mjs";
+import { signAppJwt, signLocalAppJwt } from "../scripts/bridge/app-signer.mjs";
+import { previewSigningBytes } from "../scripts/bridge/authorization.mjs";
 import { createGitHubApp } from "../scripts/bridge/github-app.mjs";
+import { runProtectedPreview } from "../scripts/bridge/protected-preview.mjs";
 import { parseConfig, poll } from "../scripts/bridge/worker.mjs";
 
 const instant = Date.parse("2026-12-06T12:00:00Z");
@@ -65,7 +67,7 @@ function fixture() {
   const github = (canPost) => createGitHubApp(config, { fetch, signJwt: async () => "fixture-app-jwt", now: () => data.now,
     writable: !!canPost, canPost });
   const run = (client, live = false) => poll({ github: client, store, config, live, now: () => new Date(data.now).toISOString() });
-  return { data, posted, calls, github, config, store, run };
+  return { data, posted, calls, github, config, store, run, fetch };
 }
 
 test("App preview authenticates the independent bot and mints a token for one repository only", async () => {
@@ -78,6 +80,36 @@ test("App preview authenticates the independent bot and mints a token for one re
   await assert.rejects(client.post(3, "unapproved", 24), /disabled/);
   assert.equal(f.posted.length, 0);
   assert.throws(() => parseConfig({ ...credentials, submitterIds: [10] }), /distinct/);
+});
+
+test("protected preview fails before fetching without valid approval, then consumes it for one read-only request", async (t) => {
+  const f = fixture();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "meshal-protected-preview-"));
+  const state = path.join(root, "state");
+  const settings = path.join(root, "config.json");
+  fs.mkdirSync(state);
+  fs.writeFileSync(settings, JSON.stringify(credentials));
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  const owner = generateKeyPairSync("ed25519");
+  const signer = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const opts = { settings, state, fetch: f.fetch, now: () => instant, getKey: () => signer.privateKey,
+    ownerKey: owner.publicKey.export({ format: "pem", type: "spki" }) };
+  const claims = { version: 1, purpose: "github-app-authenticate-read-only", repository,
+    appId: 21, installationId: 22, repositoryId: 23, issueId: 24, issueNumber: 3, submitterId: 11,
+    revision: createHash("sha256").update(f.data.request.body).digest("hex"), nonce: randomUUID(),
+    issuedAt: instant, expiresAt: instant + 60000 };
+  const signed = (value) => ({ claims: value, signature: sign(null, previewSigningBytes(value), owner.privateKey).toString("base64url") });
+  await assert.rejects(runProtectedPreview({ ...opts, approval: {} }), /owner authorization/);
+  assert.equal(f.calls.length, 0);
+  assert.deepEqual(fs.readdirSync(state), []);
+  assert.equal((await runProtectedPreview({ ...opts, approval: signed(claims) })).accepted, 1);
+  const calls = f.calls.length;
+  await assert.rejects(runProtectedPreview({ ...opts, approval: signed(claims) }), /already used/);
+  assert.equal(f.calls.length, calls);
+  f.data.request.body += "\n";
+  await assert.rejects(runProtectedPreview({ ...opts, approval: signed({ ...claims, nonce: randomUUID() }) }), /authorized revision/);
+  assert.deepEqual(f.posted, []);
+  assert.equal(fs.existsSync(path.join(state, "state.json")), false);
 });
 
 test("App renews on expiry and fails closed after revocation", async () => {
@@ -140,11 +172,15 @@ test("the local signer produces a short-lived RSA JWT and rejects repository key
   });
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   fs.writeFileSync(filename, privateKey.export({ format: "pem", type: "pkcs8" }), { mode: 0o600, flag: "wx" });
-  const [header, payload, signature] = signLocalAppJwt({ id: 21 }, { filename, now: () => instant }).split(".");
+  if (process.platform === "win32") assert.throws(() => signLocalAppJwt({ id: 21 }, { filename }), /protected preview launcher/);
+  const jwt = process.platform === "win32" ? signAppJwt({ id: 21 }, privateKey, () => instant)
+    : signLocalAppJwt({ id: 21 }, { filename, now: () => instant });
+  const [header, payload, signature] = jwt.split(".");
   const decode = (value) => JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
   assert.equal(decode(header).alg, "RS256");
   assert.deepEqual(decode(payload), { iss: "21", iat: instant / 1000 - 60, exp: instant / 1000 + 480 });
   assert.ok(verify("RSA-SHA256", Buffer.from(`${header}.${payload}`), publicKey, Buffer.from(signature, "base64url")));
   fs.writeFileSync(marker, "repository-marker");
-  assert.throws(() => signLocalAppJwt({ id: 21 }, { filename }), /outside repositories/);
+  assert.throws(() => signLocalAppJwt({ id: 21 }, { filename }),
+    process.platform === "win32" ? /protected preview launcher/ : /outside repositories/);
 });
