@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { deflateSync } from "node:zlib";
 import { createC1Reference, openC1Reference } from "../scripts/bridge-c1-reference.mjs";
 import { createSyntheticState, openSyntheticState } from "../scripts/bridge-synthetic-store.mjs";
 import { createC1Coordinator, createDirectIssueConnector } from "../scripts/bridge-synthetic-c1.mjs";
 import { sha256, jsonDigest, repository } from "../scripts/bridge-synthetic-protocol.mjs";
-import { formatRequest } from "../scripts/meshal-local-coordination.mjs";
+import { formatRequest, verifyScope } from "../scripts/meshal-local-coordination.mjs";
+import { verifyPinnedGitScope } from "../scripts/bridge-pinned-git.mjs";
 
 const initialTime = Date.parse("2032-03-04T12:00:00.000Z");
 const namespace = "meshal-synthetic-c1";
@@ -22,12 +26,13 @@ function gitFixture(root, useAlternate) {
     .map((dir) => path.join(dir, name)).find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile());
   assert.ok(executable, "Git fixture needs a local Git executable");
   const env = { ...scratchEnv(), GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null" };
-  function git(directory, ...args) {
+  function run(directory, args, input) {
     const out = spawnSync(executable, ["--no-replace-objects", "--no-lazy-fetch", ...args],
-      { cwd: directory, env, shell: false, windowsHide: true });
+      { cwd: directory, env, input, shell: false, windowsHide: true });
     assert.equal(out.status, 0, out.error?.message ?? out.stderr.toString());
     return out.stdout;
   }
+  const git = (directory, ...args) => run(directory, args);
   function init(directory) {
     fs.mkdirSync(directory);
     git(directory, "init", "-q", "-b", "fixture");
@@ -49,7 +54,8 @@ function gitFixture(root, useAlternate) {
     init(directory);
     fs.writeFileSync(path.join(directory, ".git", "objects", "info", "alternates"), path.join(origin, ".git", "objects") + "\n");
   }
-  return { directory, executable, revision, commitSha256, git };
+  const batch = (id) => run(directory, ["cat-file", "--batch"], Buffer.from(id + "\n", "ascii"));
+  return { directory, origin, executable, revision, commitSha256, git, batch };
 }
 
 function fixture(t, { count = 3, checkoutKind = "none", timeoutMs = 2000 } = {}) {
@@ -187,6 +193,225 @@ async function receive(f) {
   await f.bridge.scan();
   assert.equal(await f.bridge.step(1), "ready");
 }
+
+const checkpointFixture = fileURLToPath(new URL("./fixtures/bridge-c1-checkpoint-process.mjs", import.meta.url));
+
+function checkpointProcess(f, mode) {
+  const marker = path.join(f.root, mode + "-" + fs.readdirSync(f.root).length + "-" + process.hrtime.bigint());
+  const child = spawn(process.execPath, [checkpointFixture, mode, f.directory, f.referenceDirectory, namespace, marker], {
+    env: scratchEnv(), shell: false, windowsHide: true, timeout: 16_000, stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = "", stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
+  child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+  const result = new Promise((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (exitCode) => {
+      try { resolve({ exitCode, ...(stdout ? JSON.parse(stdout) : {}), stderr }); }
+      catch (error) { reject(error); }
+    });
+  });
+  return {
+    child, result,
+    signal(event) { fs.writeFileSync(`${marker}.${event}`, ""); },
+    async wait(event) {
+      const deadline = performance.now() + 8000;
+      while (!fs.existsSync(`${marker}.${event}`)) {
+        if (child.exitCode !== null || performance.now() >= deadline) throw new Error(`Fixture did not signal ${event}: ${stderr}`);
+        await delay(10);
+      }
+    },
+  };
+}
+
+test("R1: independent open and read wait while anchor advance is visible before SQLite COMMIT", async (t) => {
+  const f = fixture(t);
+  const openReader = checkpointProcess(f, "read-existing");
+  let writer, newReader;
+  try {
+    await openReader.wait("opened");
+    writer = checkpointProcess(f, "hold");
+    await writer.wait("advanced");
+    openReader.signal("go");
+    newReader = checkpointProcess(f, "read-open");
+    await Promise.all([openReader.wait("reading"), newReader.wait("reading")]);
+    await delay(150);
+    assert.equal(openReader.child.exitCode, null);
+    assert.equal(newReader.child.exitCode, null);
+  } finally {
+    openReader.signal("go");
+    writer?.signal("release");
+    await Promise.allSettled([openReader.result, writer?.result, newReader?.result]);
+  }
+  for (const child of [writer, openReader, newReader]) {
+    const result = await child.result;
+    assert.equal(result.exitCode, 0, result.message ?? result.stderr);
+    assert.equal(result.cursor, 1);
+  }
+});
+
+test("R1: temporary SQLite contention is bounded and distinct from anchor mismatch", async (t) => {
+  const f = fixture(t);
+  const writer = checkpointProcess(f, "hold");
+  let reader;
+  try {
+    await writer.wait("advanced");
+    reader = checkpointProcess(f, "read-open");
+    await reader.wait("reading");
+    const started = performance.now();
+    const result = await reader.result;
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.code, "SYNTHETIC_CHECKPOINT_BUSY");
+    assert.equal(result.message, "Synthetic checkpoint is temporarily busy");
+    assert.ok(performance.now() - started < 5000);
+    assert.equal(writer.child.exitCode, null);
+  } finally {
+    writer.signal("release");
+    await Promise.allSettled([writer.result, reader?.result]);
+  }
+  assert.equal(await writer.result.then(({ cursor }) => cursor), 1);
+  assert.equal(f.store.read().cursor, 1);
+});
+
+test("R1: three independent Node processes update and read without loss or false mismatch", async (t) => {
+  const f = fixture(t);
+  const workers = Array.from({ length: 3 }, () => checkpointProcess(f, "loop"));
+  const results = await Promise.allSettled(workers.map(({ result }) => result));
+  for (const entry of results) {
+    assert.equal(entry.status, "fulfilled", String(entry.reason));
+    assert.equal(entry.value.exitCode, 0, entry.value.message ?? entry.value.stderr);
+  }
+  assert.equal(f.store.read().cursor, 75);
+});
+
+for (const [mode, exitCode] of [["cut-before", 81], ["cut-after", 82]]) {
+  test(`R1: abrupt process exit ${mode === "cut-before" ? "before" : "after"} SQLite COMMIT`, async (t) => {
+    const f = fixture(t);
+    const result = await checkpointProcess(f, mode).result;
+    assert.equal(result.exitCode, exitCode, result.message ?? result.stderr);
+    f.close();
+    if (mode === "cut-before") assert.throws(() => f.open(), /external checkpoint does not match/);
+    else {
+      f.open();
+      assert.equal(f.store.read().cursor, 1);
+    }
+  });
+}
+
+test("R1: an intent persisted before reserve is reconciled without dispatch after restart", async (t) => {
+  const f = fixture(t, { checkoutKind: "normal" });
+  await receive(f);
+  f.fault((label) => { if (label === "after-execute-intent") throw Error("fixture interruption before reserve"); });
+  await assert.rejects(f.bridge.step(1), /before reserve/);
+  const pending = f.store.read().tasks[1].pending;
+  assert.equal(pending.phase, "execute");
+  const reservation = path.join(f.referenceDirectory, `effect-${pending.key}.json`);
+  assert.ok(!fs.existsSync(reservation));
+  f.fault(() => {});
+  f.advance(30_001);
+  f.restart();
+  assert.equal(await f.bridge.step(1), "needs-reconciliation");
+  assert.ok(f.remote.lookups.includes(pending.key));
+  assert.ok(!fs.existsSync(reservation));
+  assert.equal(f.remote.workers.size, 0);
+});
+
+function nestedGit(t, alternate = false) {
+  const f = fixture(t, { checkoutKind: alternate ? "alternate" : "normal" });
+  const { origin, directory, executable, git, batch } = f.checkout;
+  const scopedPath = "docs/deep/note.md";
+  const alternateContent = Buffer.from("Not in the independently pinned commit.\n");
+  fs.mkdirSync(path.join(origin, "docs", "deep"), { recursive: true });
+  const local = path.join(origin, scopedPath);
+  fs.writeFileSync(local, document);
+  git(origin, "add", "--", scopedPath);
+  git(origin, "commit", "-qm", "Nested approved fixture");
+  const revision = git(origin, "rev-parse", "HEAD").toString().trim();
+  const commitSha256 = sha256(git(origin, "cat-file", "commit", revision));
+  fs.writeFileSync(local, alternateContent);
+  git(origin, "add", "--", scopedPath);
+  git(origin, "commit", "-qm", "Different nested fixture");
+  const ids = (ref) => Object.fromEntries([
+    ["commit", ref], ["root", ref + "^{tree}"], ["subtree", ref + ":docs/deep"], ["blob", ref + ":" + scopedPath],
+  ].map(([key, expression]) => [key, git(origin, "rev-parse", expression).toString().trim()]));
+  const pinned = ids(revision), other = ids("HEAD");
+  function replace(key, wrongType = null) {
+    const type = wrongType ?? (["root", "subtree"].includes(key) ? "tree" : key);
+    const source = wrongType === "tree" ? other.subtree : other[key];
+    const content = git(origin, "cat-file", type, source);
+    const id = pinned[key];
+    const file = path.join(origin, ".git", "objects", id.slice(0, 2), id.slice(2));
+    fs.unlinkSync(file);
+    fs.writeFileSync(file, deflateSync(Buffer.concat([Buffer.from(`${type} ${content.length}\0`, "ascii"), content])), { flag: "wx" });
+  }
+  const request = (content = document) => ({ repository, revision, scope: [{ path: scopedPath, sha256: sha256(content) }] });
+  return { directory, executable, batch, replace, request, pinned, alternateContent,
+    proof: { commitSha256, scopeByteLimit: 64 * 1024 } };
+}
+
+for (const alternate of [false, true]) {
+  for (const object of ["root", "subtree", "blob"]) {
+    test(`R2: rejects a forged ${object} with the original loose ID in ${alternate ? "alternates" : "local storage"}`, (t) => {
+      const f = nestedGit(t, alternate);
+      assert.equal(verifyScope(f.request(), f.directory, f.executable, f.proof)[0].bytes.toString(), document.toString());
+      f.replace(object);
+      assert.throws(() => verifyScope(f.request(f.alternateContent), f.directory, f.executable, f.proof), /Git object type, length or ID/);
+    });
+  }
+}
+
+test("R2: rejects an object stored with the wrong type beneath the approved blob ID", (t) => {
+  const f = nestedGit(t);
+  f.replace("blob", "tree");
+  assert.throws(() => verifyScope(f.request(), f.directory, f.executable, f.proof), /Git object type, length or ID/);
+});
+
+test("R2: the commit itself must match its Git ID in addition to the SHA-256 proof", (t) => {
+  const f = nestedGit(t);
+  f.replace("commit");
+  const batch = f.batch(f.pinned.commit);
+  const digest = sha256(batch.subarray(batch.indexOf(0x0a) + 1, -1));
+  assert.throws(() => verifyScope(f.request(f.alternateContent), f.directory, f.executable,
+    { ...f.proof, commitSha256: digest }), /Git object type, length or ID/);
+});
+
+test("R2: parsing uses the verified tree bytes even if the loose object changes immediately after capture", (t) => {
+  const f = nestedGit(t, true);
+  let reads = 0;
+  const files = verifyPinnedGitScope(f.request(), f.proof, (id) => {
+    const batch = f.batch(id);
+    if (id === f.pinned.root) {
+      reads++;
+      f.replace("root");
+    }
+    return batch;
+  }, () => 1000);
+  assert.equal(reads, 1);
+  assert.deepEqual(files[0].bytes, document);
+  assert.throws(() => verifyScope(f.request(f.alternateContent), f.directory, f.executable, f.proof), /Git object type, length or ID/);
+});
+
+test("R2: pinned Git enforces declared length, cumulative content limit and a shared deadline", (t) => {
+  const f = nestedGit(t);
+  assert.throws(() => verifyScope(f.request(), f.directory, f.executable, { ...f.proof, scopeByteLimit: document.length - 1 }), /byte limit/);
+  const twoFiles = f.request();
+  twoFiles.scope.unshift({ path: "README.md", sha256: sha256(document) });
+  assert.throws(() => verifyScope(twoFiles, f.directory, f.executable, { ...f.proof, scopeByteLimit: document.length + 1 }), /byte limit/);
+  assert.throws(() => verifyPinnedGitScope(f.request(), f.proof, (id) => {
+    const response = f.batch(id);
+    return id === f.pinned.blob ? response.subarray(0, response.length - 1) : response;
+  }, () => 1000), /Git object type, length or ID/);
+  let left = 120, calls = 0;
+  assert.throws(() => verifyPinnedGitScope(f.request(), f.proof, (id, maxBuffer, timeout) => {
+    calls++;
+    assert.ok(maxBuffer > 0);
+    assert.equal(timeout, 120);
+    left = 0;
+    return f.batch(id);
+  }, () => left), /timed out/);
+  assert.equal(calls, 1);
+  assert.throws(() => verifyPinnedGitScope(f.request(), f.proof, () => assert.fail("expired deadline started Git"), () => 0), /timed out/);
+});
 
 test("C1 direct: isolated source timeout, equal timestamps, late response and durable independent cursors", async (t) => {
   const f = fixture(t, { timeoutMs: 30 });

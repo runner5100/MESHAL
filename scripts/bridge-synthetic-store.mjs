@@ -5,6 +5,29 @@ import { createHash } from "node:crypto";
 
 const stateName = "synthetic.sqlite";
 const digest = (body) => createHash("sha256").update(body).digest("hex");
+const busyCode = "SYNTHETIC_CHECKPOINT_BUSY";
+
+function classifyBusy(error) {
+  // SQLite extended errors retain the primary result in the low byte.
+  if (error?.code === "ERR_SQLITE_ERROR" && [5, 6].includes(error.errcode & 0xff)) {
+    return Object.assign(new Error("Synthetic checkpoint is temporarily busy", { cause: error }), { code: busyCode });
+  }
+  return error;
+}
+
+function immediate(db, operation) {
+  let started = false;
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    started = true;
+    const result = operation();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    if (started && db.isTransaction) db.exec("ROLLBACK");
+    throw classifyBusy(error);
+  }
+}
 
 function longLocalDirectory(directory) {
   const absolute = path.resolve(directory);
@@ -56,53 +79,54 @@ export function openSyntheticState(directory, namespace, reference) {
     if (!info.isFile() || info.nlink !== 1 || info.size === 0) throw new Error();
     db = new DatabaseSync(file);
     db.exec("PRAGMA busy_timeout=3000; PRAGMA synchronous=FULL; PRAGMA trusted_schema=OFF;");
-    if (db.prepare("PRAGMA quick_check").get()?.quick_check !== "ok") throw new Error();
-    const read = db.prepare("SELECT namespace, body, digest FROM checkpoint WHERE id = 1");
-    const write = db.prepare("UPDATE checkpoint SET body = ?, digest = ? WHERE id = 1");
-    const readState = () => {
-      let state, row;
-      try {
-        row = read.get();
-        if (!row || row.namespace !== namespace || row.digest !== digest(row.body)) throw new Error();
-        state = JSON.parse(row.body);
-        if (state.version !== 1 || !Number.isSafeInteger(state.cursor) || state.cursor < 0 ||
-            !state.tasks || !state.cooldowns || !Array.isArray(state.audit)) throw new Error();
-      } catch {
-        throw new Error("Missing, damaged or unexpected synthetic checkpoint");
-      }
-      if ((state.referenceRequired === true) !== Boolean(reference)) {
-        throw new Error("Synthetic external checkpoint does not match");
-      }
-      reference?.assertCurrent(namespace, row.digest);
-      return { state, hash: row.digest };
-    };
-    readState();
-    return {
-      externalReference: reference,
-      read: () => readState().state,
-      update(change) {
-        db.exec("BEGIN IMMEDIATE");
+    // A referenced reader must wait for both SQLite and the external anchor to
+    // settle. A normal SQLite snapshot alone can see the pre-commit row.
+    const consistent = (operation) => reference ? immediate(db, operation) : operation();
+    return consistent(() => {
+      if (db.prepare("PRAGMA quick_check").get()?.quick_check !== "ok") throw new Error();
+      const read = db.prepare("SELECT namespace, body, digest FROM checkpoint WHERE id = 1");
+      const write = db.prepare("UPDATE checkpoint SET body = ?, digest = ? WHERE id = 1");
+      const readState = () => {
+        const row = read.get();
+        let state;
         try {
-          const { state, hash } = readState();
-          const result = change(state);
-          const body = JSON.stringify(state);
-          const next = digest(body);
-          if (next !== hash) {
-            write.run(body, next);
-            reference?.advance(namespace, hash, next);
-          }
-          db.exec("COMMIT");
-          return result;
-        } catch (error) {
-          db.exec("ROLLBACK");
-          throw error;
+          if (!row || row.namespace !== namespace || row.digest !== digest(row.body)) throw new Error();
+          state = JSON.parse(row.body);
+          if (state.version !== 1 || !Number.isSafeInteger(state.cursor) || state.cursor < 0 ||
+              !state.tasks || !state.cooldowns || !Array.isArray(state.audit)) throw new Error();
+        } catch {
+          throw new Error("Missing, damaged or unexpected synthetic checkpoint");
         }
-      },
-      close() { db.close(); },
-    };
+        if ((state.referenceRequired === true) !== Boolean(reference)) {
+          throw new Error("Synthetic external checkpoint does not match");
+        }
+        reference?.assertCurrent(namespace, row.digest);
+        return { state, hash: row.digest };
+      };
+      readState();
+      return {
+        externalReference: reference,
+        read: () => consistent(readState).state,
+        update(change) {
+          return immediate(db, () => {
+            const { state, hash } = readState();
+            const result = change(state);
+            const body = JSON.stringify(state);
+            const next = digest(body);
+            if (next !== hash) {
+              write.run(body, next);
+              reference?.advance(namespace, hash, next);
+            }
+            return result;
+          });
+        },
+        close() { db.close(); },
+      };
+    });
   } catch (error) {
     db?.close();
-    if (error.message === "Synthetic external checkpoint does not match") throw error;
+    const classified = classifyBusy(error);
+    if (classified.code === busyCode || classified.message === "Synthetic external checkpoint does not match") throw classified;
     throw new Error("Missing, damaged or unexpected synthetic checkpoint");
   }
 }
