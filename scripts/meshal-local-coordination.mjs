@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { pinnedGitTimeoutMs, verifyPinnedGitScope } from "./bridge-pinned-git.mjs";
 
 const maxInputBytes = 4096;
 const maxBlobBytes = 8 * 1024 * 1024;
@@ -203,7 +204,7 @@ function requireOpen(request) {
   if (present) throw new Error("Request is already closed in this coordination directory");
 }
 
-function verifyScope(request, directory, executable) {
+export function verifyScope(request, directory, executable, { commitSha256, scopeByteLimit } = {}) {
   const root = localDirectory(directory);
   const gitName = process.platform === "win32" ? "git.exe" : "git";
   if (path.basename(executable).toLowerCase() !== gitName) throw new Error("Supply the full path to the trusted Git executable");
@@ -215,15 +216,27 @@ function verifyScope(request, directory, executable) {
   if (gitPath.startsWith("\\\\") || !(fromRepo.startsWith(".." + path.sep) || path.isAbsolute(fromRepo))) {
     throw new Error("Use a trusted local Git executable outside the repository");
   }
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^git_/i.test(name)));
+  const pinnedCommit = commitSha256 !== undefined;
+  if (pinnedCommit && (typeof commitSha256 !== "string" || commitSha256.length !== 64 || !sha256Hex.test(commitSha256) ||
+      !Number.isSafeInteger(scopeByteLimit) || scopeByteLimit < 1 || scopeByteLimit > maxBlobBytes)) {
+    throw new Error("Invalid independent commit proof or scope limit");
+  }
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+    pinnedCommit ? /^(systemroot|windir|temp|tmp)$/i.test(name) : !/^git_/i.test(name)));
   Object.assign(env, { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
     GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" });
-  const git = (...args) => {
+  const deadline = performance.now() + pinnedGitTimeoutMs;
+  const timeLeft = () => deadline - performance.now();
+  const capture = (args, { input, maxBuffer = maxBlobBytes, timeout = pinnedCommit ? Math.ceil(timeLeft()) : undefined } = {}) => {
+    if (pinnedCommit && timeout <= 0) throw new Error("Git scope verification timed out");
     const response = spawnSync(gitPath, ["--no-replace-objects", "--no-lazy-fetch", "--literal-pathspecs", ...args],
-      { cwd: root, env, maxBuffer: maxBlobBytes, windowsHide: true });
+      { cwd: root, env, input, maxBuffer, timeout, killSignal: "SIGKILL", windowsHide: true });
+    if (pinnedCommit && (response.error?.code === "ETIMEDOUT" || timeLeft() <= 0)) throw new Error("Git scope verification timed out");
+    if (pinnedCommit && response.error?.code === "ENOBUFS") throw new Error("Git scope exceeds byte limit");
     if (response.status !== 0 || response.error) throw new Error("Local Git could not verify the repository or approved object");
     return response.stdout;
   };
+  const git = (...args) => capture(args);
   const top = git("rev-parse", "--show-toplevel").toString("utf8").trim();
   if (!path.isAbsolute(top) || path.relative(root, top)) throw new Error("Use the root of the approved Git repository");
   const origin = git("config", "--local", "--get-all", "remote.origin.url").toString("utf8").replace(/\r?\n$/, "");
@@ -231,15 +244,21 @@ function verifyScope(request, directory, executable) {
   if (!remote || remote[0] !== origin || remote[1].toLowerCase() !== request.repository) {
     throw new Error("Local origin does not match the approved repository");
   }
+  if (pinnedCommit) {
+    return verifyPinnedGitScope(request, { commitSha256, scopeByteLimit }, (id, maxBuffer, timeout) =>
+      capture(["cat-file", "--batch"], { input: Buffer.from(id + "\n", "ascii"), maxBuffer, timeout }), timeLeft);
+  }
   if (git("cat-file", "-t", request.revision).toString("utf8").trim() !== "commit") {
     throw new Error("Approved revision must be a Git commit");
   }
   for (const file of request.scope) {
     const entry = git("ls-tree", "-z", "--full-tree", request.revision, "--", file.path).toString("utf8");
     const blob = /^100(?:644|755) blob ([a-f0-9]{40})\t([^\0]+)\0$/.exec(entry);
-    if (!blob || blob[2] !== file.path || sha256(git("cat-file", "blob", blob[1])) !== file.sha256) {
+    if (!blob || blob[2] !== file.path) {
       throw new Error("Approved path is missing, is not an ordinary Git file, or has a different digest");
     }
+    const bytes = git("cat-file", "blob", blob[1]);
+    if (sha256(bytes) !== file.sha256) throw new Error("Approved path has a different digest");
   }
   return { ...request, status: "local-scope-matches" };
 }
