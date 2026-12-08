@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign, verify } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { previewSigningBytes } from "../scripts/bridge/authorization.mjs";
-import { readPreviewPrivateKey, runProtectedPreview } from "../scripts/bridge/protected-preview.mjs";
 
 const repository = "fixture-owner/inbox";
 const app = { id: 21, slug: "bridge-fixture", installationId: 22, repositoryId: 23, issueNumber: 3, issueId: 24 };
@@ -22,14 +21,18 @@ if (import.meta.main) {
   const now = Date.now();
   const claims = { version: 1, purpose: "github-app-authenticate-read-only", repository, appId: app.id,
     installationId: app.installationId, repositoryId: app.repositoryId, issueId: app.issueId, issueNumber: app.issueNumber,
-    submitterId: 11, revision: createHash("sha256").update(body).digest("hex"), nonce: randomUUID(), issuedAt: now, expiresAt: now + 60000 };
+    submitterId: 11, revision: createHash("sha256").update(body).digest("hex"), nonce: randomUUID(), issuedAt: now, expiresAt: now + 120000 };
   json(path.join(config, "config.json"), { repository, workerId: 10, submitterIds: [11], reviewerIds: [12], app });
   json(path.join(config, "approval.json"), { claims, signature: sign(null, previewSigningBytes(claims), owner.privateKey).toString("base64url") });
   fs.writeFileSync(path.join(config, "owner-public.pem"), owner.publicKey.export({ format: "pem", type: "spki" }), { flag: "wx" });
+  fs.writeFileSync(path.join(config, "fixture-app-public.pem"), signer.publicKey.export({ format: "pem", type: "spki" }), { flag: "wx" });
   fs.writeFileSync(path.join(root, "fixture.pem"), signer.privateKey.export({ format: "pem", type: "pkcs8" }), { flag: "wx" });
-  fs.writeFileSync(path.join(runtime, "protected-preview.mjs"), `import ${JSON.stringify(import.meta.url)};\n`, { flag: "wx" });
+  for (const name of ["protected-preview.mjs", "app-signer.mjs", "authorization.mjs", "github-app.mjs", "runner.mjs", "worker.mjs"]) {
+    fs.copyFileSync(new URL(`../scripts/bridge/${name}`, import.meta.url), path.join(runtime, name), fs.constants.COPYFILE_EXCL);
+  }
 } else {
-  try {
+  // Loaded only by the test command line. No route invokes a native network API.
+  globalThis.fetch = async (url, init) => {
     const [config, state] = process.argv.slice(2);
     assert.equal(process.env.MESHAL_FIXTURE_AMBIENT, undefined);
     const read = (name) => fs.readFileSync(path.join(config, name), "utf8");
@@ -48,22 +51,17 @@ if (import.meta.main) {
           createdAt: new Date(now).toISOString(), body, author: { __typename: "User", databaseId: 11 },
           labels: { nodes: [{ name: "meshal-bridge" }] }, comments: { nodes: [], pageInfo: { hasNextPage: false } } } } } }],
     ]);
-    let key;
-    const result = await runProtectedPreview({ settings: path.join(config, "config.json"), state, approval,
-      ownerKey: read("owner-public.pem"), getKey: () => key ??= readPreviewPrivateKey(), now: () => now,
-      fetch: async (url, init) => {
-        const endpoint = `${init.method} ${url.pathname}`;
-        assert.equal(url.origin, "https://api.github.com");
-        assert.ok(responses.has(endpoint));
-        if (endpoint === "POST /app/installations/22/access_tokens") {
-          assert.deepEqual(JSON.parse(init.body), { repository_ids: [app.repositoryId], permissions: rights });
-        }
-        return Response.json(responses.get(endpoint));
-      } });
-    assert.equal(result.accepted, 1);
-    assert.equal(result.rejected, 0);
-    fs.writeFileSync(path.join(state, "offline.ok"), "OFFLINE_PREVIEW_OK", { flag: "wx" });
-  } catch {
-    process.exitCode = 1;
-  }
+    const endpoint = `${init.method} ${url.pathname}`;
+    assert.equal(url.origin, "https://api.github.com");
+    assert.ok(responses.has(endpoint));
+    if (endpoint === "GET /app") {
+      const [header, payload, signature] = init.headers.Authorization.slice("Bearer ".length).split(".");
+      assert.ok(verify("RSA-SHA256", Buffer.from(`${header}.${payload}`), read("fixture-app-public.pem"), Buffer.from(signature, "base64url")));
+    }
+    if (endpoint === "POST /app/installations/22/access_tokens") {
+      assert.deepEqual(JSON.parse(init.body), { repository_ids: [app.repositoryId], permissions: rights });
+    }
+    fs.appendFileSync(path.join(state, "offline.requests"), `${endpoint}\n`);
+    return Response.json(responses.get(endpoint));
+  };
 }

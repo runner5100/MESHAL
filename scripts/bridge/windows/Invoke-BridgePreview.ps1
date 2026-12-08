@@ -56,13 +56,12 @@ try {
     $paths = Get-BridgePaths
     Assert-BridgeStandardToken $policy.serviceSid
     $pinFile = Join-Path $paths.Config 'node-release.json'
-    Assert-BridgeSafePath $pinFile
-    $pin = Get-Content -LiteralPath $pinFile -Raw | ConvertFrom-Json
+    $pin = Read-BridgeReviewedJson $pinFile $policy.config.'node-release.json'
     Assert-BridgeReleasePin $pin
     if ($policy.runtime.'node.exe' -ine $pin.sha256) { throw 'Unexpected runtime release.' }
     Assert-BridgeInstalledBoundary $paths $policy
 
-    exit (Invoke-BridgeChildWithKey $paths.Key (New-BridgeChild $paths) { Assert-BridgeKey $paths $policy.serviceSid })
+    exit (Invoke-BridgeChildWithKey $paths.Key (New-BridgeChild $paths) { Assert-BridgeKey $paths $policy.serviceSid }).ExitCode
 } catch {
     exit 1
 }

@@ -45,10 +45,14 @@ foreach ($right in 'SeDebugPrivilege', 'SeBackupPrivilege', 'SeRestorePrivilege'
         'SeManageVolumePrivilege', 'SeRelabelPrivilege', 'SeSecurityPrivilege', 'SeSystemEnvironmentPrivilege', 'SeTrustedCredManAccessPrivilege') {
     Reject { Assert-BridgeStandardTokenText $normalGroups "$normalPrivileges`n$right Disabled" } 'Privileged right' 'reject powerful effective privilege even when disabled'
 }
-$nested = @{ 'S-1-5-32-578'='hyperv'; 'S-1-5-21-100-200-300-401'='delegated' }
-$members = { param($group); if ($group -eq 'hyperv') { 'S-1-5-21-100-200-300-401' } else { $sid; 'S-1-5-32-578' } }
-Check (Test-BridgeLocalMembership $sid $nested $members) 'detect membership through a local alias'
-Check (!(Test-BridgeLocalMembership 'S-1-5-21-100-200-300-499' $nested $members)) 'cycle in alias graph terminates'
+$other = 'S-1-5-21-100-200-300-401'
+$localUsers = @($sid, $other)
+Assert-BridgeForbiddenGroupMembers $sid $localUsers @($other)
+Check $true 'allow an identified local maintainer in a forbidden group for another account'
+Reject { Assert-BridgeForbiddenGroupMembers $sid $localUsers @($sid) } 'belongs' 'reject direct privileged membership'
+foreach ($principal in 'S-1-5-3', 'S-1-5-11', 'S-1-5-4', 'S-1-1-0', 'S-1-5-21-1-2-3-1001', 'S-1-5-32-545', 'S-1-12-1-1-2-3-4') {
+    Reject { Assert-BridgeForbiddenGroupMembers $sid $localUsers @($other, $principal) } 'not an identified local user' 'reject broad, nested or external privileged principal'
+}
 
 $sourceText = "# reviewed`n'fixture'`n"
 $trailer = "# SIG # Begin signature block`n# AAAA`n# SIG # End signature block`n"
@@ -97,6 +101,7 @@ foreach ($entry in @(@('Password', 'InteractiveToken'), @('LeastPrivilege', 'Hig
 }
 Assert-BridgeTask ($xml.Replace('<Principals>', '<RegistrationInfo><URI>\fixture</URI></RegistrationInfo><Triggers/><Principals>')) $paths $sid $policyPin
 Check $true 'allow benign scheduler export metadata and an empty trigger collection'
+Reject { Assert-BridgeTask ($xml.Replace('version="1.2"', 'version="1.6"')) $paths $sid $policyPin } 'task definition' 'reject a different exported task schema version'
 $idle = '<IdleSettings><StopOnIdleEnd>true</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>'
 Assert-BridgeTask ($xml.Replace('</Settings>', "$idle</Settings>")) $paths $sid $policyPin
 Check $true 'allow Windows default idle-setting subset'

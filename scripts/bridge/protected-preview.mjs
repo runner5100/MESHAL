@@ -2,7 +2,7 @@ import { createPrivateKey } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { signAppJwt } from "./app-signer.mjs";
-import { authorizePreview, consumePreviewNonce, matchesApprovedIssue } from "./authorization.mjs";
+import { authorizePreview, consumePreviewNonce, matchesApprovedIssue, PreviewAuthorizationUsedError } from "./authorization.mjs";
 import { createGitHubApp } from "./github-app.mjs";
 import { runCommand } from "./runner.mjs";
 
@@ -53,7 +53,12 @@ if (import.meta.main) {
       ownerKey: fs.readFileSync(path.join(protectedRoot, "owner-public.pem")),
       approval: JSON.parse(fs.readFileSync(path.join(protectedRoot, "approval.json"), "utf8")) });
     if (result.accepted !== 1 || result.rejected !== 0) process.exitCode = 1;
-  } catch {
-    process.exitCode = 1;
+  } catch (error) {
+    if (error instanceof PreviewAuthorizationUsedError) {
+      process.stderr.write("BRIDGE_APPROVAL_ALREADY_USED\n");
+      process.exitCode = 3;
+    } else {
+      process.exitCode = 1;
+    }
   }
 }

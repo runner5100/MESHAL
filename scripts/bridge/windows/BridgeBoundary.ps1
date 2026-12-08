@@ -93,19 +93,14 @@ function Assert-BridgeStandardTokenText([string]$Groups, [string]$Privileges) {
     }
 }
 
-function Test-BridgeLocalMembership([string]$AccountSid, [hashtable]$LocalGroups, [scriptblock]$Members) {
-    $remaining = [Collections.Generic.Queue[string]]::new()
-    $seen = [Collections.Generic.HashSet[string]]::new()
-    foreach ($root in $BridgeForbiddenGroups) { if ($LocalGroups.ContainsKey($root)) { $remaining.Enqueue($root) } }
-    while ($remaining.Count) {
-        $group = $remaining.Dequeue()
-        if (!$seen.Add($group)) { continue }
-        foreach ($member in (& $Members $LocalGroups[$group])) {
-            if ($member -eq $AccountSid) { return $true }
-            if ($LocalGroups.ContainsKey($member)) { $remaining.Enqueue($member) }
+function Assert-BridgeForbiddenGroupMembers([string]$AccountSid, [string[]]$LocalUserSids, [string[]]$MemberSids) {
+    foreach ($member in $MemberSids) {
+        if ($member -eq $AccountSid) { throw 'Account belongs to a privileged local group.' }
+        if (!$member -or $member -notin $LocalUserSids) {
+            # Token-dependent principals and external providers cannot be expanded from the local user list.
+            throw 'Privileged group includes a principal that is not an identified local user.'
         }
     }
-    return $false
 }
 
 function Assert-BridgeStandardToken([string]$ExpectedSid) {
@@ -176,8 +171,12 @@ function Get-BridgeVerifiedScriptSha256([string]$Path, [string]$ReviewedSourceSh
         $copy = [IO.MemoryStream]::new()
         try { $file.CopyTo($copy); $bytes = $copy.ToArray() } finally { $copy.Dispose() }
         if ((Get-BridgeSignedSourceSha256 $bytes) -ine $ReviewedSourceSha256) { throw 'Signed PowerShell source differs from the review.' }
-        Assert-BridgeSigner (Get-AuthenticodeSignature -Content $bytes -SourcePathOrExtension '.ps1') $SignerCertificateSha256
-        Get-BridgeByteSha256 $bytes
+        # The script SIP reads native file bytes via LiteralPath on both 5.1 and 7.
+        # Hold the read-only sharing lock through the signature and the pathname digest check.
+        Assert-BridgeSigner (Get-AuthenticodeSignature -LiteralPath $Path) $SignerCertificateSha256
+        $digest = Get-BridgeByteSha256 $bytes
+        if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ine $digest) { throw 'Signed PowerShell file changed during verification.' }
+        $digest
     } finally { $file.Dispose() }
 }
 
@@ -356,17 +355,25 @@ function New-BridgeTaskXml([hashtable]$Paths, [string]$ServiceSid, [string]$Runn
 "@
 }
 
-function New-BridgeLabTaskXml([hashtable]$Paths, [string]$ServiceSid, [string]$Root) {
+function New-BridgeLabTaskXml([hashtable]$Paths, [string]$ServiceSid, [string]$Root,
+    [string]$ProbeSourceSha256, [string]$BoundarySourceSha256, [string]$SignerCertificateSha256) {
     Assert-BridgeSafePath $Root
+    foreach ($pin in $ProbeSourceSha256, $BoundarySourceSha256, $SignerCertificateSha256) {
+        if ($pin -notmatch '^[a-fA-F0-9]{64}$') { throw 'Reviewed VM fixture hashes are required.' }
+    }
     [xml]$doc = New-BridgeTaskXml $Paths $ServiceSid -Inert
-    $doc.Task.Actions.Exec.Command = $Paths.PowerShell
-    $doc.Task.Actions.Exec.WorkingDirectory = $Root
+    $ns = [Xml.XmlNamespaceManager]::new($doc.NameTable)
+    $ns.AddNamespace('t', $doc.DocumentElement.NamespaceURI)
+    $action = $doc.SelectSingleNode('/t:Task/t:Actions/t:Exec', $ns)
+    $action.SelectSingleNode('t:Command', $ns).InnerText = [string]$Paths.PowerShell
+    $action.SelectSingleNode('t:WorkingDirectory', $ns).InnerText = $Root
     $probe = [IO.Path]::Combine($Root, 'bridge-windows-fixture-task.ps1')
     $argsNode = $doc.CreateElement('Arguments', $doc.DocumentElement.NamespaceURI)
-    $argsNode.InnerText = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy AllSigned -File `"$probe`" -IdentitySid $ServiceSid"
-    [void]$doc.Task.Actions.Exec.AppendChild($argsNode)
-    $doc.Task.Settings.Enabled = 'true'
-    $doc.Task.Settings.AllowStartOnDemand = 'true'
+    $argsNode.InnerText = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy AllSigned -File `"$probe`" -IdentitySid $ServiceSid" +
+        " -ProbeSourceSha256 $ProbeSourceSha256 -BoundarySourceSha256 $BoundarySourceSha256 -SignerCertificateSha256 $SignerCertificateSha256"
+    [void]$action.AppendChild($argsNode)
+    $doc.SelectSingleNode('/t:Task/t:Settings/t:Enabled', $ns).InnerText = 'true'
+    $doc.SelectSingleNode('/t:Task/t:Settings/t:AllowStartOnDemand', $ns).InnerText = 'true'
     $doc.OuterXml
 }
 
@@ -469,6 +476,7 @@ function Invoke-BridgeChildWithKey([string]$KeyPath, [Diagnostics.ProcessStartIn
         & $VerifyKey
         if ($key.Length -lt 1 -or $key.Length -gt 16384) { throw 'Unexpected key handle.' }
         $child = [Diagnostics.Process]::Start($StartInfo)
+        $errorRead = if ($StartInfo.RedirectStandardError) { $child.StandardError.ReadToEndAsync() }
         $pipe = $child.StandardInput.BaseStream
         $buffer = [byte[]]::new(16384)
         try {
@@ -478,7 +486,10 @@ function Invoke-BridgeChildWithKey([string]$KeyPath, [Diagnostics.ProcessStartIn
             $pipe.Dispose()
         }
         if (!$child.WaitForExit(120000)) { throw 'Preview timeout.' }
-        $child.ExitCode
+        [pscustomobject]@{
+            ExitCode = $child.ExitCode
+            StandardError = if ($errorRead) { $errorRead.GetAwaiter().GetResult() }
+        }
     } finally {
         if ($key) { $key.Dispose() }
         if ($child) { try { if (!$child.HasExited) { $child.Kill() } } finally { $child.Dispose() } }
