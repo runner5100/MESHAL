@@ -1,4 +1,4 @@
-#requires -Version 7.4
+#requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetDirectoryName($PSScriptRoot)
 . (Join-Path $repo 'scripts/bridge/windows/BridgeBoundary.ps1')
@@ -38,24 +38,48 @@ $normalGroups = '"Users","Alias","S-1-5-32-545","Enabled group"'
 $normalPrivileges = '"SeChangeNotifyPrivilege","Bypass traverse checking","Enabled"'
 Assert-BridgeStandardTokenText $normalGroups $normalPrivileges
 Check $true 'accept ordinary evaluated token rights'
-foreach ($group in 'S-1-5-32-544', 'S-1-5-32-551') {
+foreach ($group in 'S-1-5-32-544', 'S-1-5-32-551', 'S-1-5-32-578') {
     Reject { Assert-BridgeStandardTokenText "$normalGroups`n$group Deny-only" $normalPrivileges } 'group' 'reject privileged effective group including deny-only'
 }
-foreach ($right in 'SeDebugPrivilege', 'SeBackupPrivilege', 'SeRestorePrivilege', 'SeTakeOwnershipPrivilege') {
+foreach ($right in 'SeDebugPrivilege', 'SeBackupPrivilege', 'SeRestorePrivilege', 'SeTakeOwnershipPrivilege',
+        'SeManageVolumePrivilege', 'SeRelabelPrivilege', 'SeSecurityPrivilege', 'SeSystemEnvironmentPrivilege', 'SeTrustedCredManAccessPrivilege') {
     Reject { Assert-BridgeStandardTokenText $normalGroups "$normalPrivileges`n$right Disabled" } 'Privileged right' 'reject powerful effective privilege even when disabled'
 }
+$nested = @{ 'S-1-5-32-578'='hyperv'; 'S-1-5-21-100-200-300-401'='delegated' }
+$members = { param($group); if ($group -eq 'hyperv') { 'S-1-5-21-100-200-300-401' } else { $sid; 'S-1-5-32-578' } }
+Check (Test-BridgeLocalMembership $sid $nested $members) 'detect membership through a local alias'
+Check (!(Test-BridgeLocalMembership 'S-1-5-21-100-200-300-499' $nested $members)) 'cycle in alias graph terminates'
+
+$sourceText = "# reviewed`n'fixture'`n"
+$trailer = "# SIG # Begin signature block`n# AAAA`n# SIG # End signature block`n"
+$encoded = [Text.Encoding]::UTF8
+$sourceHash = Get-BridgeByteSha256 $encoded.GetBytes($sourceText)
+Check ((Get-BridgeSignedSourceSha256 $encoded.GetBytes(($sourceText + "`n" + $trailer).Replace("`n", "`r`n"))) -eq $sourceHash) 'link a canonical signed body to the reviewed LF source'
+Check ((Get-BridgeSignedSourceSha256 $encoded.GetBytes($sourceText.Replace('fixture', 'changed') + $trailer)) -ne $sourceHash) 'source digest detects body change with the same trailer'
+Reject { Get-BridgeSignedSourceSha256 $encoded.GetBytes($sourceText + $trailer + "'unexpected'`n") } 'signature trailer' 'reject executable bytes after the signature trailer'
+$signature = [pscustomobject]@{ Status='Valid'; SignatureType='Authenticode'; SignerCertificate=[pscustomobject]@{ RawData=[byte[]]@(1,2,3) } }
+$certPin = Get-BridgeByteSha256 $signature.SignerCertificate.RawData
+Assert-BridgeSigner $signature $certPin
+Check $true 'check exact signer DER digest in signature metadata fixture'
+Reject { Assert-BridgeSigner $signature ('d' * 64) } 'signer certificate' 'reject a different signing certificate'
+$signature.SignatureType = 'Catalog'
+Reject { Assert-BridgeSigner $signature $certPin } 'signer certificate' 'reject unrelated catalog signature'
 
 $runtime = @{'node.exe' = $policyPin}
 $payload = @{}
-foreach ($name in Get-BridgePayload) { $runtime[$name] = $policyPin; $payload[$name] = $policyPin }
-$policy = [pscustomobject]@{runtime=[pscustomobject]$runtime; config=[pscustomobject]@{
+$scriptSource = @{}
+foreach ($name in Get-BridgePayload) {
+    $runtime[$name] = $policyPin; $payload[$name] = $policyPin
+    if ($name.EndsWith('.ps1')) { $scriptSource[$name] = $policyPin; $runtime[$name] = 'e' * 64 }
+}
+$policy = [pscustomobject]@{runtime=[pscustomobject]$runtime; scriptSource=[pscustomobject]$scriptSource; signerCertificateSha256=$certPin; config=[pscustomobject]@{
         'config.json'=$policyPin; 'owner-public.pem'=$policyPin; 'node-release.json'=$policyPin}}
-Assert-BridgePolicyReview $policy ([pscustomobject]$payload) $policyPin $policyPin $policyPin
+Assert-BridgePolicyReview $policy ([pscustomobject]$payload) $policyPin $policyPin $policyPin $certPin
 Check $true 'match independent policy and payload review'
-Reject { Assert-BridgePolicyReview $policy ([pscustomobject]$payload) ('c'*64) $policyPin $policyPin } 'external configuration review' 'reject coordinated replacement of config and installed policy'
-$runtime['BridgeBoundary.ps1'] = 'c'*64
-$policy.runtime = [pscustomobject]$runtime
-Reject { Assert-BridgePolicyReview $policy ([pscustomobject]$payload) $policyPin $policyPin $policyPin } 'external payload review' 'reject runtime hash from untrusted installed policy'
+Reject { Assert-BridgePolicyReview $policy ([pscustomobject]$payload) ('c'*64) $policyPin $policyPin $certPin } 'external configuration' 'reject coordinated replacement of config and installed policy'
+Reject { Assert-BridgePolicyReview $policy ([pscustomobject]$payload) $policyPin $policyPin $policyPin ('f'*64) } 'signer review' 'reject policy anchored to a different signer'
+$policy.scriptSource.'BridgeBoundary.ps1' = 'c'*64
+Reject { Assert-BridgePolicyReview $policy ([pscustomobject]$payload) $policyPin $policyPin $policyPin $certPin } 'external payload review' 'reject script source hash from untrusted installed policy'
 
 $paths = Get-BridgePaths
 $xml = New-BridgeTaskXml $paths $sid $policyPin
@@ -73,6 +97,13 @@ foreach ($entry in @(@('Password', 'InteractiveToken'), @('LeastPrivilege', 'Hig
 }
 Assert-BridgeTask ($xml.Replace('<Principals>', '<RegistrationInfo><URI>\fixture</URI></RegistrationInfo><Triggers/><Principals>')) $paths $sid $policyPin
 Check $true 'allow benign scheduler export metadata and an empty trigger collection'
+$idle = '<IdleSettings><StopOnIdleEnd>true</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>'
+Assert-BridgeTask ($xml.Replace('</Settings>', "$idle</Settings>")) $paths $sid $policyPin
+Check $true 'allow Windows default idle-setting subset'
+foreach ($bad in $idle.Replace('>false<', '>true<'), $idle.Replace('</IdleSettings>', '<Unknown>false</Unknown></IdleSettings>'),
+        $idle.Replace('</IdleSettings>', '<RestartOnIdle>false</RestartOnIdle></IdleSettings>')) {
+    Reject { Assert-BridgeTask ($xml.Replace('</Settings>', "$bad</Settings>")) $paths $sid $policyPin } 'task definition' 'reject unsafe or ambiguous idle-settings shape'
+}
 Reject { Assert-BridgeTask ('<!DOCTYPE Task [<!ENTITY fixture "fixture">]>' + $xml) $paths $sid $policyPin } 'task definition' 'reject DTD task input'
 foreach ($entry in @(@('</Settings>', '<AllowHardTerminate>false</AllowHardTerminate></Settings>'),
         @('</Settings>', '<Hidden>true</Hidden></Settings>'), @('</Settings>', '<WakeToRun>true</WakeToRun></Settings>'),

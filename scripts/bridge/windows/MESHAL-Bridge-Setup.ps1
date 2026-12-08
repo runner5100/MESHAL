@@ -12,7 +12,9 @@ param(
     [string]$ReviewedManifestPath,
     [string]$ReviewedManifestSha256,
     [string]$NodeReleaseSha256,
-    [string]$RunnerPolicySha256
+    [string]$RunnerPolicySha256,
+    [string]$SignedRuntimePath,
+    [string]$SignerCertificateSha256
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'BridgeBoundary.ps1')
@@ -22,11 +24,10 @@ if ($Mode -in 'TaskXml', 'InertTaskXml') { New-BridgeTaskXml $paths $ServiceSid 
 function Get-StandardBridgeAccount([string]$Name) {
     $account = Get-LocalUser -Name $Name
     if (!$account.Enabled -or $account.PrincipalSource -ne 'Local') { throw 'Expected an enabled local account.' }
-    foreach ($group in Get-LocalGroup) {
-        if ($group.SID.Value -in $BridgeForbiddenGroups -and
-            (Get-LocalGroupMember -Group $group | Where-Object { $_.SID.Value -eq $account.SID.Value })) {
-            throw 'Account belongs directly to a privileged local group.'
-        }
+    $groups = @{}
+    foreach ($group in Get-LocalGroup) { $groups[$group.SID.Value] = $group }
+    if (Test-BridgeLocalMembership $account.SID.Value $groups { param($group); (Get-LocalGroupMember -Group $group).SID.Value }) {
+        throw 'Account belongs to a privileged local group.'
     }
     $account
 }
@@ -94,7 +95,7 @@ if ($Mode -eq 'Verify') {
     $policyFile = Join-Path $paths.Config 'runner-policy.json'
     $policy = Read-BridgeReviewedJson $policyFile $RunnerPolicySha256
     if ($policy.serviceSid -cne $ServiceSid -or $policy.workerSid -cne $worker.SID.Value) { throw 'Account pin mismatch.' }
-    Assert-BridgePolicyReview $policy $payloadPins $ConfigSha256 $OwnerPublicKeySha256 $NodeReleaseSha256
+    Assert-BridgePolicyReview $policy $payloadPins $ConfigSha256 $OwnerPublicKeySha256 $NodeReleaseSha256 $SignerCertificateSha256
     Assert-BridgeInstalledBoundary $paths $policy
     $pin = Get-Content -LiteralPath (Join-Path $paths.Config 'node-release.json') -Raw | ConvertFrom-Json
     Assert-BridgePinnedNode (Join-Path $paths.Runtime 'node.exe') $pin
@@ -121,12 +122,18 @@ Assert-BridgePinnedNode $NodePath $pin
 $payloads = @(Get-BridgePayload)
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $sourceFiles = @{}
+$runtime = @{'node.exe' = $pin.sha256}
+$scriptSource = @{}
+Assert-BridgeSafePath $SignedRuntimePath
 foreach ($name in $payloads) {
     $source = if ($name.EndsWith('.ps1')) { Join-Path $PSScriptRoot $name } else { Join-Path $repo $name }
-    Assert-BridgeSafePath $source
-    if (!$payloadPins.$name -or (Get-FileHash -LiteralPath $source).Hash -ine $payloadPins.$name) { throw 'Payload SHA-256 mismatch.' }
-    if ($name.EndsWith('.ps1') -and (Get-AuthenticodeSignature -LiteralPath $source).Status -ne 'Valid') {
-        throw 'AllSigned requires an independently reviewed signed PowerShell payload.'
+    Assert-BridgeSha256 $source $payloadPins.$name
+    if ($name.EndsWith('.ps1')) {
+        $source = Join-Path $SignedRuntimePath $name
+        $runtime[$name] = Get-BridgeVerifiedScriptSha256 $source $payloadPins.$name $SignerCertificateSha256
+        $scriptSource[$name] = $payloadPins.$name
+    } else {
+        $runtime[$name] = $payloadPins.$name
     }
     $sourceFiles[$name] = $source
 }
@@ -151,18 +158,16 @@ try {
     }
     New-BridgeDirectory $paths.State $BridgeModify
     New-BridgeDirectory $paths.KeyStore $BridgeRx
-    foreach ($name in $payloads) { Copy-BridgeFile $sourceFiles[$name] (Join-Path $paths.Runtime $name) $payloadPins.$name }
+    foreach ($name in $payloads) { Copy-BridgeFile $sourceFiles[$name] (Join-Path $paths.Runtime $name) $runtime[$name] }
     Copy-BridgeFile $NodePath (Join-Path $paths.Runtime 'node.exe') $pin.sha256
     Copy-BridgeFile $pinSource (Join-Path $paths.Config 'node-release.json') $NodeReleaseSha256
     Copy-BridgeFile $ConfigPath (Join-Path $paths.Config 'config.json') $ConfigSha256
     Copy-BridgeFile $OwnerPublicKeyPath (Join-Path $paths.Config 'owner-public.pem') $OwnerPublicKeySha256
     Write-BridgeSettings 'approval.json' '{}'
-    $runtime = @{'node.exe' = $pin.sha256}
-    foreach ($name in $payloads) { $runtime[$name] = $payloadPins.$name }
-    $policy = @{ serviceSid = $ServiceSid; workerSid = $worker.SID.Value; runtime = $runtime;
-        config = @{'config.json' = $ConfigSha256; 'owner-public.pem' = $OwnerPublicKeySha256; 'node-release.json' = $NodeReleaseSha256} }
-    Assert-BridgePolicyReview ([pscustomobject]@{runtime=[pscustomobject]$runtime; config=[pscustomobject]$policy.config}) `
-        $payloadPins $ConfigSha256 $OwnerPublicKeySha256 $NodeReleaseSha256
+    $policy = [pscustomobject]@{ serviceSid = $ServiceSid; workerSid = $worker.SID.Value; runtime = [pscustomobject]$runtime;
+        scriptSource = [pscustomobject]$scriptSource; signerCertificateSha256 = $SignerCertificateSha256;
+        config = [pscustomobject]@{'config.json' = $ConfigSha256; 'owner-public.pem' = $OwnerPublicKeySha256; 'node-release.json' = $NodeReleaseSha256} }
+    Assert-BridgePolicyReview $policy $payloadPins $ConfigSha256 $OwnerPublicKeySha256 $NodeReleaseSha256 $SignerCertificateSha256
     Write-BridgeSettings 'runner-policy.json' ($policy | ConvertTo-Json -Depth 4)
     'REVIEWED_POLICY_CANDIDATE_SHA256 ' + (Get-FileHash -LiteralPath (Join-Path $paths.Config 'runner-policy.json')).Hash
     'FILES_STAGED_TASK_AND_KEY_PENDING_OWNER_ONLY'
