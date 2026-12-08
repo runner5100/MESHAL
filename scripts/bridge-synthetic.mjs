@@ -28,6 +28,12 @@ function phase(state, task, status, at) {
   return status;
 }
 
+function blockFailedChecks(state, task, at) {
+  task.blockedReason = "failed-checks";
+  audit(state, at, task.issueId, task.blockedReason);
+  return phase(state, task, "blocked", at);
+}
+
 function sameTask(a, b) {
   return a && a.digest === b.digest && a.sourceId === b.sourceId && a.authorId === b.authorId;
 }
@@ -108,25 +114,35 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
     const until = now();
     const seenPages = new Set();
     const found = new Map();
+    const conflicts = new Set();
     let pageKey = null;
     let cursor = after;
     let items = 0;
     for (let i = 0; i < maxPages; i++) {
-      const page = await call((signal) => ports.github.page({ after, until, pageKey }, signal));
+      const page = await call((signal) => ports.github.page({ after, until, pageKey, issueIds: [...policy.issues] }, signal));
       if (!Array.isArray(page?.items) || (page.next !== null &&
           (typeof page.next !== "string" || page.next.length > 100 || seenPages.has(page.next)))) return "paging-incomplete";
       items += page.items.length;
       if (items > maxItems) return "paging-incomplete";
       for (const issue of page.items) {
         if (performance.now() >= deadline) return "paging-incomplete";
+        if (!policy.issues.includes(issue?.id)) {
+          store.update((state) => audit(state, now(), null, "page-outside-allowlist"));
+          return "paging-incomplete";
+        }
         if (!id(issue?.updatedAt) || issue.updatedAt < after || issue.updatedAt > until) return "paging-incomplete";
         cursor = Math.max(cursor, issue.updatedAt);
-        if (!policy.issues.includes(issue.id)) continue;
         const record = await candidate(issue);
         if (performance.now() >= deadline) return "paging-incomplete";
-        if (record === undefined) return "origin-unavailable";
+        if (record === undefined) {
+          store.update((state) => audit(state, now(), issue.id, "scan-origin-unavailable"));
+          return "origin-unavailable";
+        }
         const previous = found.get(issue.id);
-        found.set(issue.id, found.has(issue.id) && (!previous || !record || !sameTask(previous, record)) ? null : record);
+        if (found.has(issue.id) && (previous || record) && (!previous || !record || !sameTask(previous, record))) {
+          conflicts.add(issue.id);
+        }
+        found.set(issue.id, conflicts.has(issue.id) ? null : record);
       }
       if (performance.now() >= deadline) return "paging-incomplete";
       if (page.next === null) break;
@@ -143,9 +159,13 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
           continue;
         }
         if (task) continue;
-        if (!received || Object.values(state.tasks).some((t) => t.sourceId === received.sourceId ||
+        if (!received) {
+          audit(state, now(), issueId, conflicts.has(issueId) ? "rejected-conflicting-pages" : "rejected-request-or-origin");
+          continue;
+        }
+        if (Object.values(state.tasks).some((t) => t.sourceId === received.sourceId ||
             t.digest === received.digest || t.request.id === received.request.id)) {
-          audit(state, now(), issueId, "rejected");
+          audit(state, now(), issueId, "rejected-duplicate");
           continue;
         }
         state.tasks[issueId] = { ...received, status: "received", claim: null, attempts: 0,
@@ -230,6 +250,7 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
       return phase(state, task, status, now());
     });
     const task = read();
+    if (task.artifact?.failed > 0) return save("status", (saved, state) => blockFailedChecks(state, saved, now()));
     const decision = await authorize(task);
     if (decision !== "allowed") return wait(decision);
     if (["received", "waiting-approval"].includes(task.status)) wait("ready");
@@ -311,6 +332,7 @@ export function createSyntheticCoordinator({ store, policy, ports, now = Date.no
         { digest: jsonDigest([saved.progress?.digest ?? null, operation.key, result]), passed: result.passed, failed: result.failed };
       if (result.status === "completed") {
         saved.artifact = evidence;
+        if (evidence.failed > 0) return blockFailedChecks(state, saved, now());
         return phase(state, saved, "awaiting-review", now());
       }
       if (evidence) saved.progress = evidence;

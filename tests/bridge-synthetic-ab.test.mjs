@@ -43,9 +43,9 @@ function fixture(t, { timeoutMs = 2000, fakeProcesses = false } = {}) {
     mode: "synthetic-fixtures",
     github: {
       inbox: () => user,
-      page({ after, until, pageKey }) {
-        log.pages.push({ after, until, pageKey });
-        const items = [...inbox.values()].filter((issue) => issue.updatedAt >= after && issue.updatedAt <= until);
+      page({ after, until, pageKey, issueIds = [...inbox.keys()] }) {
+        log.pages.push({ after, until, pageKey, issueIds });
+        const items = [...inbox.values()].filter((issue) => issueIds.includes(issue.id) && issue.updatedAt >= after && issue.updatedAt <= until);
         return { items, next: null };
       },
       issue: (id) => inbox.get(id) ?? null,
@@ -235,6 +235,102 @@ test("A/B: full paging, overlap after restart and no cursor movement on a failed
   assert.equal(f.store.read().audit.filter(({ event }) => event === "received").length, 2);
 });
 
+test("R2: 300 unrelated issues never consume the page budget for allowlisted issues with equal timestamps", async (t) => {
+  const f = fixture(t);
+  const first = f.add(1);
+  const second = f.add(2);
+  const updates = Array.from({ length: 300 }, (_, index) => ({ id: 100 + index, updatedAt: f.time }));
+  updates.push(first, second);
+  const readPages = [];
+  f.ports.github.page = ({ after, until, pageKey, issueIds }) => {
+    readPages.push({ pageKey, issueIds });
+    const selected = updates.filter(({ id, updatedAt }) =>
+      (!issueIds || issueIds.includes(id)) && updatedAt >= after && updatedAt <= until);
+    const offset = Number(pageKey ?? 0);
+    return { items: selected.slice(offset, offset + 1), next: offset + 1 < selected.length ? String(offset + 1) : null };
+  };
+  assert.equal(await f.bridge.scan(), "scanned");
+  assert.equal(f.store.read().cursor, f.time);
+  assert.deepEqual(f.bridge.queue(), [1, 2]);
+  assert.equal(readPages.length, 2);
+  assert.ok(readPages.every(({ issueIds }) => JSON.stringify(issueIds) === JSON.stringify(policy.issues)));
+  f.recreateWorker();
+  assert.equal(await f.bridge.scan(), "scanned");
+  assert.equal(f.store.read().audit.filter(({ event }) => event === "received").length, 2);
+});
+
+for (const [name, pages, perPage, expected] of [
+  ["page limit", 16, 1, "scanned"], ["page limit exceeded", 17, 1, "paging-incomplete"],
+  ["item limit", 1, 256, "scanned"], ["item limit exceeded", 1, 257, "paging-incomplete"],
+]) {
+  test(`R2: ${name} preserves bounded paging and advances only on completion`, async (t) => {
+    const f = fixture(t);
+    const issue = f.add(1);
+    let calls = 0;
+    f.ports.github.page = ({ pageKey, issueIds }) => {
+      assert.deepEqual(issueIds, policy.issues);
+      calls++;
+      const page = Number(pageKey ?? 0);
+      return { items: Array(perPage).fill(issue), next: page + 1 < pages ? String(page + 1) : null };
+    };
+    assert.equal(await f.bridge.scan(), expected);
+    assert.equal(calls, Math.min(pages, 16));
+    assert.equal(f.store.read().cursor, expected === "scanned" ? f.time : 0);
+    assert.deepEqual(f.bridge.queue(), expected === "scanned" ? [1] : []);
+  });
+}
+
+test("R2: unresolved proof stalls the cursor and restart replays same-timestamp pages without duplicating work", async (t) => {
+  const f = fixture(t);
+  f.add(1);
+  await f.bridge.scan();
+  const cursor = f.store.read().cursor;
+  f.advance(90_001);
+  const first = f.add(2);
+  const second = f.add(3);
+  const afters = [];
+  f.ports.github.page = ({ after, pageKey }) => {
+    afters.push(after);
+    return pageKey === null ? { items: [first], next: "next" } : { items: [first, second], next: null };
+  };
+  const source = f.ports.authority.source;
+  f.ports.authority.source = (id) => id === 3 ? undefined : source(id);
+  assert.equal(await f.bridge.scan(), "origin-unavailable");
+  assert.equal(f.store.read().cursor, cursor);
+  assert.deepEqual(f.bridge.queue(), [1]);
+  assert.ok(f.store.read().audit.some(({ issueId, event }) => issueId === 3 && event === "scan-origin-unavailable"));
+  f.recreateWorker();
+  f.ports.authority.source = source;
+  assert.equal(await f.bridge.scan(), "scanned");
+  assert.ok(afters.every((after) => after === cursor - 60_000));
+  assert.equal(f.store.read().cursor, f.time);
+  assert.deepEqual(f.bridge.queue(), [1, 2, 3]);
+  assert.equal(f.store.read().audit.filter(({ event }) => event === "received").length, 3);
+});
+
+test("R2: an out-of-scope page fails closed without advancing or consulting its proof", async (t) => {
+  const f = fixture(t);
+  const issue = f.add(1);
+  f.ports.github.page = () => ({ items: [issue, { id: 999, updatedAt: f.time }], next: null });
+  const proofReads = [];
+  f.ports.authority.source = (id) => { proofReads.push(id); return f.proofs.get(id); };
+  assert.equal(await f.bridge.scan(), "paging-incomplete");
+  assert.equal(f.store.read().cursor, 0);
+  assert.deepEqual(f.bridge.queue(), []);
+  assert.deepEqual(proofReads, [1]);
+  assert.ok(f.store.read().audit.some(({ event }) => event === "page-outside-allowlist"));
+});
+
+test("R2: conflicting page versions are explicitly rejected in the audit", async (t) => {
+  const f = fixture(t);
+  const issue = f.add(1);
+  f.ports.github.page = ({ pageKey }) => pageKey === null
+    ? { items: [issue], next: "next" } : { items: [{ ...issue, edited: true }], next: null };
+  assert.equal(await f.bridge.scan(), "scanned");
+  assert.deepEqual(f.bridge.queue(), []);
+  assert.ok(f.store.read().audit.some(({ issueId, event }) => issueId === 1 && event === "rejected-conflicting-pages"));
+});
+
 test("A/B: numeric actor, original body, private inbox, scope, source and UUID/digest dedupe", async (t) => {
   const f = fixture(t);
   const one = f.add(1);
@@ -263,6 +359,8 @@ test("A/B: rejects replay of a UUID with a different canonical digest and reject
   f.add(3, { repository: "runner5100/execai" });
   await f.bridge.scan();
   assert.deepEqual(f.bridge.queue(), [1]);
+  assert.ok(f.store.read().audit.some(({ issueId, event }) => issueId === 2 && event === "rejected-duplicate"));
+  assert.ok(f.store.read().audit.some(({ issueId, event }) => issueId === 3 && event === "rejected-request-or-origin"));
   assert.equal(await f.bridge.step(3), "unavailable");
   assert.equal(f.log.publications.length, 0);
 });
@@ -619,6 +717,83 @@ test("B: shared reviewer identity, unverifiable output and changes requested nev
   assert.equal(await f.bridge.step(1), "blocked");
   assert.equal(f.log.workers.length, 2);
   assert.equal(f.log.publications.length, 1);
+});
+
+test("R1: failed checks preserve the artifact and block review and successful publication", async (t) => {
+  const f = fixture(t);
+  f.add(1);
+  await f.bridge.scan();
+  assert.equal(await f.bridge.step(1), "ready");
+  f.ports.workers.perform = (op) => f.putWorker(op, { status: "completed", passed: 1, failed: 5 });
+  assert.equal(await f.bridge.step(1), "blocked");
+  const task = f.store.read().tasks[1];
+  assert.equal(task.blockedReason, "failed-checks");
+  assert.equal(task.artifact.failed, 5);
+  assert.match(task.artifact.digest, /^[a-f0-9]{64}$/);
+  assert.equal(task.result, null);
+  assert.equal(task.review, null);
+  assert.equal(f.log.workers.length, 1);
+  assert.deepEqual(f.log.publications.map(({ phase }) => phase), ["receipt"]);
+  assert.ok(f.store.read().audit.some(({ event }) => event === "failed-checks"));
+  f.recreateWorker();
+  assert.equal(await f.bridge.step(1), "unavailable");
+  assert.equal(f.store.read().tasks[1].blockedReason, "failed-checks");
+});
+
+test("R1: a prior approval of the exact failed artifact cannot publish it after restart", async (t) => {
+  const f = fixture(t);
+  f.add(1);
+  await f.bridge.scan();
+  assert.equal(await f.bridge.step(1), "ready");
+  assert.equal(await f.bridge.step(1), "awaiting-review");
+  assert.equal(await f.bridge.step(1), "reviewed");
+  f.store.update((state) => {
+    const prior = state.tasks[1];
+    const digest = sha256("legacy failed artifact");
+    prior.artifact = { digest, passed: 1, failed: 5 };
+    prior.review.artifactDigest = digest;
+  });
+  f.recreateWorker();
+  assert.equal(await f.bridge.step(1), "blocked");
+  assert.equal(f.store.read().tasks[1].review.verdict, "approved");
+  assert.equal(f.store.read().tasks[1].artifact.digest, f.store.read().tasks[1].review.artifactDigest);
+  assert.equal(f.store.read().tasks[1].blockedReason, "failed-checks");
+  assert.deepEqual(f.log.publications.map(({ phase }) => phase), ["receipt"]);
+});
+
+test("R1: crash recovery preserves failed evidence without relaunching the worker or starting review", async (t) => {
+  const f = fixture(t);
+  f.add(1);
+  await f.bridge.scan();
+  await f.bridge.step(1);
+  f.ports.workers.perform = (op) => f.putWorker(op, { status: "completed", passed: 1, failed: 5 });
+  f.fault((label) => { if (label === "before-artifact") throw Error("synthetic artifact interruption"); });
+  await assert.rejects(f.bridge.step(1), /synthetic artifact interruption/);
+  f.fault(noop);
+  f.recreateWorker();
+  f.advance(30_000);
+  assert.equal(await f.bridge.step(1), "blocked");
+  assert.equal(f.store.read().tasks[1].artifact.failed, 5);
+  assert.equal(f.store.read().tasks[1].blockedReason, "failed-checks");
+  assert.equal(f.log.workers.length, 1);
+  assert.deepEqual(f.log.publications.map(({ phase }) => phase), ["receipt"]);
+});
+
+test("A/B: a claim left by an error expires before another worker can advance the task", async (t) => {
+  const f = fixture(t);
+  f.add(1);
+  await f.bridge.scan();
+  await f.bridge.step(1);
+  f.fault((label) => { if (label === "before-execute-intent") throw Error("synthetic claim interruption"); });
+  await assert.rejects(f.bridge.step(1), /synthetic claim interruption/);
+  f.fault(noop);
+  f.recreateWorker();
+  f.advance(29_999);
+  assert.equal(await f.bridge.step(1), "unavailable");
+  assert.equal(f.log.workers.length, 0);
+  f.advance(1);
+  assert.equal(await f.bridge.step(1), "awaiting-review");
+  assert.equal(f.log.workers.length, 1);
 });
 
 for (const mode of ["timeout", "oversized", "extra-field"]) {
