@@ -2,6 +2,7 @@
 $BridgeAdmin = 'S-1-5-32-544'
 $BridgeSystem = 'S-1-5-18'
 $BridgeTrustedInstaller = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
+$BridgeForbiddenGroups = @($BridgeAdmin, 'S-1-5-32-547', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551')
 $BridgeRx = 0x1200a9
 $BridgeModify = 0x1301bf
 $BridgeFull = 0x1f01ff
@@ -12,13 +13,15 @@ $BridgeTaskSddl = 'O:BAG:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)'
 function Get-BridgePaths {
     $adminRoot = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) $BridgeTaskFolderName
     $dataRoot = [Environment]::GetFolderPath('CommonApplicationData')
+    $data = Join-Path $dataRoot $BridgeTaskFolderName
     @{
         Install = $adminRoot
         Runtime = Join-Path $adminRoot 'runtime'
         Config = Join-Path $adminRoot 'config'
-        State = Join-Path $dataRoot 'MESHAL-Bridge-Pilot-State'
-        KeyStore = Join-Path $dataRoot 'MESHAL-Bridge-Pilot-Key'
-        Key = Join-Path $dataRoot 'MESHAL-Bridge-Pilot-Key\app.pem'
+        Data = $data
+        State = Join-Path $data 'state'
+        KeyStore = Join-Path $data 'key'
+        Key = Join-Path $data 'key\app.pem'
         PowerShell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
     }
 }
@@ -37,7 +40,7 @@ function Assert-BridgeSafePath([string]$Path) {
     }
 }
 
-function Assert-BridgeAcl([string]$Sddl, [string]$ServiceSid, [int]$ServiceMask, [bool]$Protected = $true) {
+function Assert-BridgeAcl([string]$Sddl, [string]$ServiceSid, [int]$ServiceMask, [bool]$Protected = $true, [switch]$TaskObject) {
     $descriptor = [Security.AccessControl.RawSecurityDescriptor]::new($Sddl)
     $acl = $descriptor.DiscretionaryAcl
     if (!$acl -or $descriptor.Owner.Value -notin @($BridgeAdmin, $BridgeSystem) -or
@@ -48,34 +51,160 @@ function Assert-BridgeAcl([string]$Sddl, [string]$ServiceSid, [int]$ServiceMask,
     if ($ServiceSid) { $expected[$ServiceSid] = $ServiceMask }
     if ($acl.Count -ne $expected.Count) { throw 'Unexpected ACL entries.' }
     foreach ($entry in $acl) {
+        $mask = $entry.AccessMask
+        if ($TaskObject -and $mask -eq 0x10000000) { $mask = $BridgeFull }
         if ($entry.AceType -ne 'AccessAllowed' -or
             ($entry.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly) -or
             !$expected.ContainsKey($entry.SecurityIdentifier.Value) -or
-            $entry.AccessMask -ne $expected[$entry.SecurityIdentifier.Value]) { throw 'Unexpected ACL rights.' }
+            $mask -ne $expected[$entry.SecurityIdentifier.Value]) { throw 'Unexpected ACL rights.' }
         $expected.Remove($entry.SecurityIdentifier.Value)
     }
 }
 
-function Assert-BridgeAncestors([string]$Directory) {
+function Assert-BridgeAncestorAcl([string]$Sddl) {
     $trusted = @($BridgeAdmin, $BridgeSystem, $BridgeTrustedInstaller)
-    $dangerous = [Security.AccessControl.FileSystemRights]'Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership, WriteAttributes, WriteExtendedAttributes'
+    $descriptor = [Security.AccessControl.RawSecurityDescriptor]::new($Sddl)
+    if ($null -eq $descriptor.DiscretionaryAcl -or $descriptor.Owner.Value -notin $trusted) { throw 'Untrusted ancestor owner or missing ACL.' }
+    # Creating siblings and writing attributes do not confer DELETE, DELETE_CHILD, WRITE_DAC or WRITE_OWNER.
+    $replacement = 0x100d0040 # Includes GENERIC_ALL in an unmapped ACE.
+    foreach ($ace in $descriptor.DiscretionaryAcl) {
+        if ($ace -isnot [Security.AccessControl.QualifiedAce]) { throw 'Unsupported ancestor ACE.' }
+        if ($ace.SecurityIdentifier.Value -notin $trusted -and $ace.AceQualifier -eq 'AccessAllowed' -and
+            !($ace.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly) -and
+            ($ace.AccessMask -band $replacement)) { throw 'Untrusted ancestor rights can replace a protected path.' }
+    }
+}
+
+function Assert-BridgeAncestors([string]$Directory) {
+    Assert-BridgeSafePath $Directory
     for ($cursor = $Directory; $cursor; $cursor = [IO.Path]::GetDirectoryName($cursor)) {
-        $acl = Get-Acl -LiteralPath $cursor
-        if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trusted) { throw 'Untrusted ancestor owner.' }
-        foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
-            if ($rule.IdentityReference.Value -notin $trusted -and $rule.AccessControlType -eq 'Allow' -and
-                !($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -and
-                ($rule.FileSystemRights -band $dangerous)) { throw 'Untrusted ancestor rights.' }
+        Assert-BridgeAncestorAcl (Get-Acl -LiteralPath $cursor).Sddl
+    }
+}
+
+function Assert-BridgeStandardTokenText([string]$Groups, [string]$Privileges) {
+    $sidMatches = [regex]::Matches($Groups, '(?<![\w-])S-1-(?:\d+-)+\d+(?![\w-])')
+    if ($sidMatches.Count -eq 0 -or $Privileges -notmatch '\bSe\w+Privilege\b') { throw 'Cannot establish effective token rights.' }
+    foreach ($entry in $sidMatches) {
+        if ($entry.Value -in $BridgeForbiddenGroups) { throw 'Privileged group present in effective token.' }
+    }
+    if ($Privileges -match '\bSe(Debug|Backup|Restore|TakeOwnership|Tcb|CreateToken|LoadDriver|AssignPrimaryToken|Impersonate)Privilege\b') {
+        throw 'Privileged right present in effective token.'
+    }
+}
+
+function Assert-BridgeStandardToken([string]$ExpectedSid) {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    if ($identity.User.Value -cne $ExpectedSid) { throw 'Unexpected run identity.' }
+    $whoami = [IO.Path]::Combine([Environment]::SystemDirectory, 'whoami.exe')
+    $groups = & $whoami /groups /fo csv /nh
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot query effective token groups.' }
+    $privileges = & $whoami /priv /fo csv /nh
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot query effective token privileges.' }
+    # Inspect token membership including deny-only SIDs, and privileges that are currently disabled.
+    Assert-BridgeStandardTokenText ($groups -join "`n") ($privileges -join "`n")
+}
+
+function Assert-BridgeSha256([string]$Path, [string]$Hash) {
+    Assert-BridgeSafePath $Path
+    if ($Hash -notmatch '^[A-Fa-f0-9]{64}$' -or (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ine $Hash) {
+        throw 'Reviewed SHA-256 mismatch.'
+    }
+}
+
+function Read-BridgeReviewedJson([string]$Path, [string]$Hash) {
+    Assert-BridgeSafePath $Path
+    if ($Hash -notmatch '^[A-Fa-f0-9]{64}$') { throw 'Reviewed SHA-256 required.' }
+    $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
+    try {
+        if ($stream.Length -gt 65536 -or (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ine $Hash) {
+            throw 'Reviewed SHA-256 mismatch.'
+        }
+        $stream.Position = 0
+        $reader = [IO.StreamReader]::new($stream, [Text.UTF8Encoding]::new($false, $true))
+        try { $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
+function Initialize-BridgeNativeChecks {
+    if (!('MeshalBridge.NativeDirectory' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace MeshalBridge {
+    public static class NativeDirectory {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Attributes {
+            public int Length;
+            public IntPtr Descriptor;
+            [MarshalAs(UnmanagedType.Bool)] public bool Inherit;
+        }
+        [DllImport("kernel32.dll", EntryPoint = "CreateDirectoryW", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool CreateDirectory(string path, ref Attributes attributes);
+        [DllImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern SafeFileHandle Open(string path, uint access, uint sharing, IntPtr security,
+            uint disposition, uint flags, IntPtr template);
+        public static int CheckAccess(string path, uint access) {
+            using (SafeFileHandle handle = Open(path, access, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) {
+                int error = Marshal.GetLastWin32Error();
+                return handle.IsInvalid ? error : 0;
+            }
+        }
+        public static void Create(string path, byte[] descriptor) {
+            GCHandle pinned = default(GCHandle);
+            try {
+                var attributes = new Attributes { Length = Marshal.SizeOf(typeof(Attributes)) };
+                if (descriptor != null && descriptor.Length != 0) {
+                    pinned = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
+                    attributes.Descriptor = pinned.AddrOfPinnedObject();
+                }
+                if (!CreateDirectory(path, ref attributes)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            } finally { if (pinned.IsAllocated) pinned.Free(); }
+        }
+    }
+}
+'@
+    }
+}
+
+function New-BridgeAtomicDirectory([string]$Path, [byte[]]$Descriptor) {
+    Assert-BridgeSafePath $Path
+    Initialize-BridgeNativeChecks
+    [MeshalBridge.NativeDirectory]::Create($Path, $Descriptor)
+}
+
+function Assert-BridgeHandleDenied([string]$Path, [uint32]$Access) {
+    Initialize-BridgeNativeChecks
+    $result = [MeshalBridge.NativeDirectory]::CheckAccess($Path, $Access)
+    if ($result -eq 0) { throw 'Unexpected fixture access.' }
+    if ($result -ne 5) { throw 'Fixture access check inconclusive.' }
+}
+
+function Assert-BridgePolicyReview($Policy, $Manifest, [string]$ConfigSha256, [string]$OwnerPublicKeySha256, [string]$NodeReleaseSha256) {
+    foreach ($pin in $ConfigSha256, $OwnerPublicKeySha256, $NodeReleaseSha256) {
+        if ($pin -notmatch '^[A-Fa-f0-9]{64}$') { throw 'External configuration hashes required.' }
+    }
+    if ($Policy.config.'config.json' -ine $ConfigSha256 -or $Policy.config.'owner-public.pem' -ine $OwnerPublicKeySha256 -or
+        $Policy.config.'node-release.json' -ine $NodeReleaseSha256) { throw 'Policy differs from external configuration review.' }
+    $names = @(Get-BridgePayload)
+    if (@($Manifest.PSObject.Properties.Name).Count -ne $names.Count -or
+        @($Policy.runtime.PSObject.Properties.Name).Count -ne ($names.Count + 1)) { throw 'Unexpected reviewed manifest entries.' }
+    foreach ($name in $names) {
+        if ($Manifest.$name -notmatch '^[A-Fa-f0-9]{64}$' -or $Manifest.$name -ine $Policy.runtime.$name) {
+            throw 'Policy differs from external payload review.'
         }
     }
 }
 
 function Assert-BridgeKey([hashtable]$Paths, [string]$ServiceSid) {
     Assert-BridgeSafePath $Paths.KeyStore
-    Assert-BridgeAncestors ([IO.Path]::GetDirectoryName($Paths.KeyStore))
+    Assert-BridgeAncestors ([IO.Path]::GetDirectoryName($Paths.Data))
+    Assert-BridgeAcl (Get-Acl -LiteralPath $Paths.Data).Sddl $ServiceSid $BridgeRx
     Assert-BridgeAcl (Get-Acl -LiteralPath $Paths.KeyStore).Sddl $ServiceSid $BridgeRx
     Assert-BridgeSafePath $Paths.Key
-    Assert-BridgeAcl (Get-Acl -LiteralPath $Paths.Key).Sddl $ServiceSid $BridgeRx
+    Assert-BridgeAcl (Get-Acl -LiteralPath $Paths.Key).Sddl $ServiceSid $BridgeRx $false
     $meta = Get-Item -LiteralPath $Paths.Key -Force
     if ($meta.PSIsContainer -or $meta.Length -lt 1 -or $meta.Length -gt 16384) { throw 'Unexpected key file metadata.' }
 }
@@ -105,7 +234,7 @@ function Get-BridgePayload {
 function Assert-BridgeInstalledBoundary([hashtable]$Paths, $Policy) {
     $sid = $Policy.serviceSid
     if ($sid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw 'Invalid service identity policy.' }
-    foreach ($root in $Paths.Install, $Paths.State) {
+    foreach ($root in $Paths.Install, $Paths.Data, $Paths.State) {
         Assert-BridgeSafePath $root
         Assert-BridgeAncestors ([IO.Path]::GetDirectoryName($root))
         $mask = if ($root -eq $Paths.State) { $BridgeModify } else { $BridgeRx }
@@ -142,12 +271,13 @@ function Assert-BridgeInstalledBoundary([hashtable]$Paths, $Policy) {
     Assert-BridgeKey $Paths $sid
 }
 
-function New-BridgeTaskXml([hashtable]$Paths, [string]$ServiceSid, [switch]$Inert) {
+function New-BridgeTaskXml([hashtable]$Paths, [string]$ServiceSid, [string]$RunnerPolicySha256, [switch]$Inert) {
     if ($ServiceSid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw 'Expected local account SID.' }
+    if (!$Inert -and $RunnerPolicySha256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Expected reviewed runner policy hash.' }
     $command = [Security.SecurityElement]::Escape($Paths.PowerShell)
     $working = [Security.SecurityElement]::Escape($Paths.Runtime)
     $launcher = Join-Path $Paths.Runtime 'Invoke-BridgePreview.ps1'
-    $arguments = '<Arguments>' + [Security.SecurityElement]::Escape("-NoLogo -NoProfile -NonInteractive -File `"$launcher`"") + '</Arguments>'
+    $arguments = '<Arguments>' + [Security.SecurityElement]::Escape("-NoLogo -NoProfile -NonInteractive -ExecutionPolicy AllSigned -File `"$launcher`" -PolicySha256 $RunnerPolicySha256") + '</Arguments>'
     if ($Inert) {
         $system = [Environment]::SystemDirectory
         $command = [Security.SecurityElement]::Escape((Join-Path $system 'whoami.exe'))
@@ -157,30 +287,92 @@ function New-BridgeTaskXml([hashtable]$Paths, [string]$ServiceSid, [switch]$Iner
     @"
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <Principals><Principal id="Bridge"><UserId>$ServiceSid</UserId><LogonType>Password</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
-  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowStartOnDemand>false</AllowStartOnDemand><StartWhenAvailable>false</StartWhenAvailable><Enabled>false</Enabled><ExecutionTimeLimit>PT5M</ExecutionTimeLimit></Settings>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><AllowStartOnDemand>false</AllowStartOnDemand><StartWhenAvailable>false</StartWhenAvailable><Enabled>false</Enabled><ExecutionTimeLimit>PT5M</ExecutionTimeLimit></Settings>
   <Actions Context="Bridge"><Exec><Command>$command</Command>$arguments<WorkingDirectory>$working</WorkingDirectory></Exec></Actions>
 </Task>
 "@
 }
 
-function Assert-BridgeTask([string]$Xml, [hashtable]$Paths, [string]$ServiceSid) {
-    [xml]$actual = $Xml
-    [xml]$expected = New-BridgeTaskXml $Paths $ServiceSid
+function New-BridgeLabTaskXml([hashtable]$Paths, [string]$ServiceSid, [string]$Root) {
+    Assert-BridgeSafePath $Root
+    [xml]$doc = New-BridgeTaskXml $Paths $ServiceSid -Inert
+    $doc.Task.Actions.Exec.Command = $Paths.PowerShell
+    $doc.Task.Actions.Exec.WorkingDirectory = $Root
+    $probe = [IO.Path]::Combine($Root, 'bridge-windows-fixture-task.ps1')
+    $argsNode = $doc.CreateElement('Arguments', $doc.DocumentElement.NamespaceURI)
+    $argsNode.InnerText = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy AllSigned -File `"$probe`" -IdentitySid $ServiceSid"
+    [void]$doc.Task.Actions.Exec.AppendChild($argsNode)
+    $doc.Task.Settings.Enabled = 'true'
+    $doc.Task.Settings.AllowStartOnDemand = 'true'
+    $doc.OuterXml
+}
+
+function Assert-BridgeTask([string]$Xml, [hashtable]$Paths, [string]$ServiceSid, [string]$RunnerPolicySha256) {
+    Assert-BridgeTaskDocument $Xml (New-BridgeTaskXml $Paths $ServiceSid $RunnerPolicySha256)
+}
+
+function Assert-BridgeTaskDocument([string]$Xml, [string]$ExpectedXml) {
+    function Read-TaskXml([string]$Text) {
+        $settings = [Xml.XmlReaderSettings]::new()
+        $settings.DtdProcessing = 'Prohibit'; $settings.XmlResolver = $null
+        $settings.MaxCharactersInDocument = 65536
+        $settings.IgnoreWhitespace = $true
+        $reader = [Xml.XmlReader]::Create([IO.StringReader]::new($Text), $settings)
+        try { $doc = [Xml.XmlDocument]::new(); $doc.Load($reader); return ,$doc }
+        finally { $reader.Dispose() }
+    }
+    function Compare-TaskNode($Actual, $Expected) {
+        if ($Actual.NodeType -ne $Expected.NodeType -or $Actual.LocalName -cne $Expected.LocalName -or
+            $Actual.NamespaceURI -cne $Expected.NamespaceURI -or $Actual.Attributes.Count -ne $Expected.Attributes.Count -or
+            $Actual.ChildNodes.Count -ne $Expected.ChildNodes.Count -or $Actual.Value -cne $Expected.Value) { throw 'Unexpected task definition.' }
+        foreach ($attribute in $Expected.Attributes) {
+            if ($Actual.GetAttribute($attribute.LocalName, $attribute.NamespaceURI) -cne $attribute.Value) { throw 'Unexpected task definition.' }
+        }
+        for ($i = 0; $i -lt $Expected.ChildNodes.Count; $i++) { Compare-TaskNode $Actual.ChildNodes[$i] $Expected.ChildNodes[$i] }
+    }
+    try { $actual = Read-TaskXml $Xml; $expected = Read-TaskXml $ExpectedXml }
+    catch { throw 'Unexpected task definition.' }
     $ns = [Xml.XmlNamespaceManager]::new($actual.NameTable)
     $ns.AddNamespace('t', 'http://schemas.microsoft.com/windows/2004/02/mit/task')
-    foreach ($section in 'Principals', 'Actions', 'Settings') {
-        foreach ($node in $expected.SelectSingleNode("/t:Task/t:$section", $ns).SelectNodes('.//*[not(*)]')) {
-            $address = [Collections.Generic.List[string]]::new()
-            for ($item = $node; $item -is [Xml.XmlElement]; $item = $item.ParentNode) { $address.Insert(0, ('t:' + $item.LocalName)) }
-            $found = $actual.SelectNodes('/' + ($address -join '/'), $ns)
-            if ($found.Count -ne 1 -or $found[0].InnerText -cne $node.InnerText) { throw 'Unexpected task definition.' }
+    # Windows may export descriptive metadata, an empty Triggers element and safe defaults.
+    $registration = $actual.SelectSingleNode('/t:Task/t:RegistrationInfo', $ns)
+    if ($registration) {
+        if ($registration.Attributes.Count -or @($registration.ChildNodes | Where-Object {
+                    $_.LocalName -cnotin 'URI', 'Date', 'Author', 'Description' -or $_.NamespaceURI -cne $registration.NamespaceURI -or
+                    $_.Attributes.Count -or @($_.ChildNodes | Where-Object NodeType -ne 'Text').Count
+                }).Count) { throw 'Unexpected task definition.' }
+        [void]$registration.ParentNode.RemoveChild($registration)
+    }
+    $triggers = $actual.SelectSingleNode('/t:Task/t:Triggers', $ns)
+    if ($triggers -and !$triggers.Attributes.Count -and !$triggers.ChildNodes.Count) { [void]$triggers.ParentNode.RemoveChild($triggers) }
+    $optional = @{Hidden='false'; WakeToRun='false'; Priority='7'; RunOnlyIfIdle='false'; RunOnlyIfNetworkAvailable='false';
+        UseUnifiedSchedulingEngine='false'; DisallowStartOnRemoteAppSession='false'; Volatile='false';
+        IdleSettings=@{Duration='PT10M'; WaitTimeout='PT1H'; StopOnIdleEnd='true'; RestartOnIdle='false'}}
+    foreach ($name in $optional.Keys) {
+        $nodes = $actual.SelectNodes("/t:Task/t:Settings/t:$name", $ns)
+        if ($nodes.Count -eq 0) { continue }
+        if ($nodes.Count -ne 1 -or $nodes[0].Attributes.Count) { throw 'Unexpected task definition.' }
+        $node = $nodes[0]
+        if ($optional[$name] -is [hashtable]) {
+            $defaults = $optional[$name]
+            if ($node.ChildNodes.Count -ne $defaults.Count) { throw 'Unexpected task definition.' }
+            foreach ($field in $defaults.Keys) {
+                $values = $node.SelectNodes("t:$field", $ns)
+                if ($values.Count -ne 1 -or $values[0].Attributes.Count -or $values[0].ChildNodes.Count -ne 1 -or
+                    $values[0].FirstChild.NodeType -ne 'Text' -or $values[0].InnerText -cne $defaults[$field]) { throw 'Unexpected task definition.' }
+            }
+        } elseif ($node.ChildNodes.Count -ne 1 -or $node.FirstChild.NodeType -ne 'Text' -or $node.InnerText -cne $optional[$name]) { throw 'Unexpected task definition.' }
+        [void]$node.ParentNode.RemoveChild($node)
+    }
+    function Sort-TaskChildren($Node) {
+        foreach ($child in @($Node.ChildNodes | Where-Object NodeType -eq 'Element' | Sort-Object LocalName -CaseSensitive)) {
+            Sort-TaskChildren $child
+            [void]$Node.AppendChild($child)
         }
     }
-    $actions = $actual.SelectSingleNode('/t:Task/t:Actions', $ns)
-    $principal = $actual.SelectSingleNode('/t:Task/t:Principals/t:Principal', $ns)
-    if ($actual.SelectNodes('/t:Task/t:Actions/*', $ns).Count -ne 1 -or $actions.GetAttribute('Context') -cne $principal.GetAttribute('id') -or
-        $actual.SelectNodes('/t:Task/t:Principals/*', $ns).Count -ne 1 -or
-        $actual.SelectNodes('/t:Task/t:Triggers/* | /t:Task/t:Settings/t:RestartOnFailure', $ns).Count) { throw 'Unexpected task definition.' }
+    Sort-TaskChildren $actual.DocumentElement
+    Sort-TaskChildren $expected.DocumentElement
+    Compare-TaskNode $actual.DocumentElement $expected.DocumentElement
 }
 
 function Assert-BridgeTaskInventory([string[]]$Names, [int]$SubfolderCount) {

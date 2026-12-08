@@ -3,3 +3,4 @@
 /tests/bridge*.mjs text eol=lf
 /tests/bridge*.ps1 text eol=lf
 /docs/BRIDGE-WINDOWS-REMEDIATION.md text eol=lf
+/docs/BRIDGE-WINDOWS-INTEGRATION.md text eol=lf

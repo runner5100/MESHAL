@@ -48,5 +48,7 @@ test('a nonce is consumed once in the separate state directory', () => {
     consumePreviewNonce(root, authorized);
     assert.throws(() => consumePreviewNonce(root, authorized), /already used/);
     assert.throws(() => consumePreviewNonce(root, {...authorized, nonce: '../outside'}), /nonce/);
+    fs.unlinkSync(path.join(root, `approval-${authorized.nonce}.used`));
+    assert.throws(() => authorizePreview(seal(claims), config, ownerPublic, claims.expiresAt), /authorization/i);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

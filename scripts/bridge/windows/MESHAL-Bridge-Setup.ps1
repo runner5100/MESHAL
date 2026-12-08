@@ -8,18 +8,25 @@ param(
     [string]$ConfigPath,
     [string]$ConfigSha256,
     [string]$OwnerPublicKeyPath,
-    [string]$OwnerPublicKeySha256
+    [string]$OwnerPublicKeySha256,
+    [string]$ReviewedManifestPath,
+    [string]$ReviewedManifestSha256,
+    [string]$NodeReleaseSha256,
+    [string]$RunnerPolicySha256
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'BridgeBoundary.ps1')
 $paths = Get-BridgePaths
-if ($Mode -in 'TaskXml', 'InertTaskXml') { New-BridgeTaskXml $paths $ServiceSid -Inert:($Mode -eq 'InertTaskXml'); return }
+if ($Mode -in 'TaskXml', 'InertTaskXml') { New-BridgeTaskXml $paths $ServiceSid $RunnerPolicySha256 -Inert:($Mode -eq 'InertTaskXml'); return }
 
 function Get-StandardBridgeAccount([string]$Name) {
     $account = Get-LocalUser -Name $Name
-    if (!$account.Enabled -or $account.PrincipalSource -ne 'Local' -or
-        (Get-LocalGroupMember -SID $BridgeAdmin | Where-Object { $_.SID.Value -eq $account.SID.Value })) {
-        throw 'Expected an enabled standard local account.'
+    if (!$account.Enabled -or $account.PrincipalSource -ne 'Local') { throw 'Expected an enabled local account.' }
+    foreach ($group in Get-LocalGroup) {
+        if ($group.SID.Value -in $BridgeForbiddenGroups -and
+            (Get-LocalGroupMember -Group $group | Where-Object { $_.SID.Value -eq $account.SID.Value })) {
+            throw 'Account belongs directly to a privileged local group.'
+        }
     }
     $account
 }
@@ -31,13 +38,13 @@ function Set-BridgeMaintenanceOwner([string]$Path) {
 }
 
 function New-BridgeDirectory([string]$Path, [int]$Mask = 0) {
-    Assert-BridgeSafePath $Path
-    if (Test-Path -LiteralPath $Path) { throw 'Destination already exists.' }
+    $descriptor = $null
     if ($Mask) {
         $security = [Security.AccessControl.DirectorySecurity]::new()
         $security.SetSecurityDescriptorSddlForm("O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x$($Mask.ToString('x'));;;$ServiceSid)")
-        [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($Path), $security)
-    } else { [void][IO.Directory]::CreateDirectory($Path) }
+        $descriptor = $security.GetSecurityDescriptorBinaryForm()
+    }
+    New-BridgeAtomicDirectory $Path $descriptor
     $undo.Add({ [IO.Directory]::Delete($Path, $false) }.GetNewClosure())
     Set-BridgeMaintenanceOwner $Path
 }
@@ -74,12 +81,20 @@ $worker = Get-StandardBridgeAccount $WorkerAccount
 if ($service.SID.Value -eq $worker.SID.Value) { throw 'Worker and service identities must be separate.' }
 $ServiceSid = $service.SID.Value
 
+Assert-BridgeSafePath $ReviewedManifestPath
+foreach ($installedRoot in $paths.Install, $paths.Data) {
+    if ($ReviewedManifestPath.StartsWith($installedRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The manifest must come from an independent reviewed copy.'
+    }
+}
+$payloadPins = Read-BridgeReviewedJson $ReviewedManifestPath $ReviewedManifestSha256
+
 if ($Mode -eq 'Verify') {
     Assert-BridgeSafePath $paths.Config
     $policyFile = Join-Path $paths.Config 'runner-policy.json'
-    Assert-BridgeSafePath $policyFile
-    $policy = Get-Content -LiteralPath $policyFile -Raw | ConvertFrom-Json
+    $policy = Read-BridgeReviewedJson $policyFile $RunnerPolicySha256
     if ($policy.serviceSid -cne $ServiceSid -or $policy.workerSid -cne $worker.SID.Value) { throw 'Account pin mismatch.' }
+    Assert-BridgePolicyReview $policy $payloadPins $ConfigSha256 $OwnerPublicKeySha256 $NodeReleaseSha256
     Assert-BridgeInstalledBoundary $paths $policy
     $pin = Get-Content -LiteralPath (Join-Path $paths.Config 'node-release.json') -Raw | ConvertFrom-Json
     Assert-BridgePinnedNode (Join-Path $paths.Runtime 'node.exe') $pin
@@ -87,23 +102,22 @@ if ($Mode -eq 'Verify') {
     $scheduler = New-Object -ComObject Schedule.Service
     $scheduler.Connect()
     $folder = $scheduler.GetFolder('\' + $BridgeTaskFolderName)
-    Assert-BridgeAcl ($folder.GetSecurityDescriptor(7)) '' 0
+    Assert-BridgeAcl ($folder.GetSecurityDescriptor(7)) '' 0 -TaskObject
     $all = $folder.GetTasks(1)
     $names = @(for ($i = 1; $i -le $all.Count; $i++) { $all.Item($i).Name })
     Assert-BridgeTaskInventory $names $folder.GetFolders(0).Count
     $task = $folder.GetTask($BridgeTaskName)
-    Assert-BridgeAcl ($task.GetSecurityDescriptor(7)) '' 0
-    Assert-BridgeTask $task.Xml $paths $ServiceSid
+    Assert-BridgeAcl ($task.GetSecurityDescriptor(7)) '' 0 -TaskObject
+    Assert-BridgeTask $task.Xml $paths $ServiceSid $RunnerPolicySha256
     if ($task.Enabled -or $task.State -ne 1) { throw 'Task is not disabled.' }
     'VERIFIED_DISABLED_METADATA_ONLY'
     return
 }
 
 $pinSource = Join-Path $PSScriptRoot 'node-release.json'
-$pin = Get-Content -LiteralPath $pinSource -Raw | ConvertFrom-Json
+$pin = Read-BridgeReviewedJson $pinSource $NodeReleaseSha256
 Assert-BridgeReleasePin $pin
 Assert-BridgePinnedNode $NodePath $pin
-$payloadPins = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'payload-pins.json') -Raw | ConvertFrom-Json
 $payloads = @(Get-BridgePayload)
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $sourceFiles = @{}
@@ -111,9 +125,12 @@ foreach ($name in $payloads) {
     $source = if ($name.EndsWith('.ps1')) { Join-Path $PSScriptRoot $name } else { Join-Path $repo $name }
     Assert-BridgeSafePath $source
     if (!$payloadPins.$name -or (Get-FileHash -LiteralPath $source).Hash -ine $payloadPins.$name) { throw 'Payload SHA-256 mismatch.' }
+    if ($name.EndsWith('.ps1') -and (Get-AuthenticodeSignature -LiteralPath $source).Status -ne 'Valid') {
+        throw 'AllSigned requires an independently reviewed signed PowerShell payload.'
+    }
     $sourceFiles[$name] = $source
 }
-foreach ($path in $paths.Install, $paths.State, $paths.KeyStore) {
+foreach ($path in $paths.Install, $paths.Data) {
     Assert-BridgeSafePath $path
     Assert-BridgeAncestors ([IO.Path]::GetDirectoryName($path))
     if (Test-Path -LiteralPath $path) { throw 'Destination already exists.' }
@@ -128,6 +145,7 @@ foreach ($item in @(@($ConfigPath, $ConfigSha256), @($OwnerPublicKeyPath, $Owner
 $undo = [Collections.Generic.List[scriptblock]]::new()
 try {
     New-BridgeDirectory $paths.Install $BridgeRx
+    New-BridgeDirectory $paths.Data $BridgeRx
     foreach ($folder in $paths.Config, $paths.Runtime, (Join-Path $paths.Runtime 'scripts'), (Join-Path $paths.Runtime 'scripts\bridge')) {
         New-BridgeDirectory $folder
     }
@@ -135,16 +153,18 @@ try {
     New-BridgeDirectory $paths.KeyStore $BridgeRx
     foreach ($name in $payloads) { Copy-BridgeFile $sourceFiles[$name] (Join-Path $paths.Runtime $name) $payloadPins.$name }
     Copy-BridgeFile $NodePath (Join-Path $paths.Runtime 'node.exe') $pin.sha256
-    $pinHash = (Get-FileHash -LiteralPath $pinSource).Hash
-    Copy-BridgeFile $pinSource (Join-Path $paths.Config 'node-release.json') $pinHash
+    Copy-BridgeFile $pinSource (Join-Path $paths.Config 'node-release.json') $NodeReleaseSha256
     Copy-BridgeFile $ConfigPath (Join-Path $paths.Config 'config.json') $ConfigSha256
     Copy-BridgeFile $OwnerPublicKeyPath (Join-Path $paths.Config 'owner-public.pem') $OwnerPublicKeySha256
     Write-BridgeSettings 'approval.json' '{}'
     $runtime = @{'node.exe' = $pin.sha256}
     foreach ($name in $payloads) { $runtime[$name] = $payloadPins.$name }
     $policy = @{ serviceSid = $ServiceSid; workerSid = $worker.SID.Value; runtime = $runtime;
-        config = @{'config.json' = $ConfigSha256; 'owner-public.pem' = $OwnerPublicKeySha256; 'node-release.json' = $pinHash} }
+        config = @{'config.json' = $ConfigSha256; 'owner-public.pem' = $OwnerPublicKeySha256; 'node-release.json' = $NodeReleaseSha256} }
+    Assert-BridgePolicyReview ([pscustomobject]@{runtime=[pscustomobject]$runtime; config=[pscustomobject]$policy.config}) `
+        $payloadPins $ConfigSha256 $OwnerPublicKeySha256 $NodeReleaseSha256
     Write-BridgeSettings 'runner-policy.json' ($policy | ConvertTo-Json -Depth 4)
+    'REVIEWED_POLICY_CANDIDATE_SHA256 ' + (Get-FileHash -LiteralPath (Join-Path $paths.Config 'runner-policy.json')).Hash
     'FILES_STAGED_TASK_AND_KEY_PENDING_OWNER_ONLY'
 } catch {
     $failure = $_
