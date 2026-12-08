@@ -1,0 +1,5 @@
+/scripts/meshal-bridge.mjs text eol=lf
+/scripts/bridge/** text eol=lf
+/tests/bridge*.mjs text eol=lf
+/tests/bridge*.ps1 text eol=lf
+/docs/BRIDGE-WINDOWS-REMEDIATION.md text eol=lf
