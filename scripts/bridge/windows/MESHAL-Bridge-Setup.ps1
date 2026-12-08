@@ -24,10 +24,12 @@ if ($Mode -in 'TaskXml', 'InertTaskXml') { New-BridgeTaskXml $paths $ServiceSid 
 function Get-StandardBridgeAccount([string]$Name) {
     $account = Get-LocalUser -Name $Name
     if (!$account.Enabled -or $account.PrincipalSource -ne 'Local') { throw 'Expected an enabled local account.' }
-    $groups = @{}
-    foreach ($group in Get-LocalGroup) { $groups[$group.SID.Value] = $group }
-    if (Test-BridgeLocalMembership $account.SID.Value $groups { param($group); (Get-LocalGroupMember -Group $group).SID.Value }) {
-        throw 'Account belongs to a privileged local group.'
+    $localSids = @(Get-LocalUser | ForEach-Object { $_.SID.Value })
+    foreach ($group in Get-LocalGroup) {
+        if ($group.SID.Value -in $BridgeForbiddenGroups) {
+            $members = @(Get-LocalGroupMember -Group $group | ForEach-Object { if (!$_.SID) { throw 'Cannot resolve privileged group member.' }; $_.SID.Value })
+            Assert-BridgeForbiddenGroupMembers $account.SID.Value $localSids $members
+        }
     }
     $account
 }
@@ -97,7 +99,7 @@ if ($Mode -eq 'Verify') {
     if ($policy.serviceSid -cne $ServiceSid -or $policy.workerSid -cne $worker.SID.Value) { throw 'Account pin mismatch.' }
     Assert-BridgePolicyReview $policy $payloadPins $ConfigSha256 $OwnerPublicKeySha256 $NodeReleaseSha256 $SignerCertificateSha256
     Assert-BridgeInstalledBoundary $paths $policy
-    $pin = Get-Content -LiteralPath (Join-Path $paths.Config 'node-release.json') -Raw | ConvertFrom-Json
+    $pin = Read-BridgeReviewedJson (Join-Path $paths.Config 'node-release.json') $NodeReleaseSha256
     Assert-BridgePinnedNode (Join-Path $paths.Runtime 'node.exe') $pin
     if ($policy.runtime.'node.exe' -ine $pin.sha256) { throw 'Runtime release pin mismatch.' }
     $scheduler = New-Object -ComObject Schedule.Service

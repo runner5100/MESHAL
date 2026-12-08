@@ -1,13 +1,15 @@
-#requires -Version 7.4
+#requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('HostSmoke', 'Prepare', 'Service', 'Worker', 'OwnerRun', 'Cleanup')][string]$Mode = 'HostSmoke',
+    [ValidateSet('HostSmoke', 'Prepare', 'Service', 'Worker', 'OwnerRun', 'VerifyPreviewExport', 'Cleanup')][string]$Mode = 'HostSmoke',
     [string]$LabId,
     [string]$ServiceSid,
     [string]$WorkerSid,
     [string]$SignedProbe,
     [string]$SignedBoundary,
     [string]$SignerCertificateSha256,
+    [string]$RunnerPolicySha256,
+    [string]$ExportedPreviewXml,
     [switch]$ApprovedDisposableVm
 )
 $ErrorActionPreference = 'Stop'
@@ -32,6 +34,17 @@ if ($Mode -eq 'HostSmoke') {
         Assert-BridgeAncestors ([Environment]::GetFolderPath($folder))
         "HOST_${folder}_ANCESTORS_OK"
     }
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $currentGroups = (& (Join-Path ([Environment]::SystemDirectory) 'whoami.exe') /groups /fo csv /nh) -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw 'Host token groups unavailable.' }
+    $hasForbiddenGroup = @($BridgeForbiddenGroups | Where-Object { $currentGroups -match "(?<![\w-])$_(?![\w-])" }).Count -gt 0
+    $groupRejected = $false
+    try { Assert-BridgeStandardToken $identity.User.Value } catch {
+        if ($_.Exception.Message -match 'Privileged group present') { $groupRejected = $true }
+        elseif ($_.Exception.Message -notmatch 'Privileged right present') { throw }
+    }
+    if ($groupRejected -ne $hasForbiddenGroup) { throw 'Host token check disagrees with the native group snapshot.' }
+    'HOST_RUNTIME_TOKEN_CHECK_OK'
     $temp = Join-Path ([IO.Path]::GetTempPath()) ('MESHAL-Bridge-Smoke-' + [Guid]::NewGuid())
     $fixture = Join-Path $temp 'owned-fixture'
     $file = Join-Path $fixture 'acl-fixture.txt'
@@ -92,8 +105,8 @@ if ($Mode -eq 'HostSmoke') {
 
         $scheduler = Get-Scheduler
         $folder = $scheduler.GetFolder('\')
-        $xml = New-BridgeLabTaskXml (Get-BridgePaths) $sid.Value $fixture
-        Assert-BridgeTaskDocument $xml (New-BridgeLabTaskXml (Get-BridgePaths) $sid.Value $fixture)
+        $xml = New-BridgeLabTaskXml (Get-BridgePaths) $sid.Value $fixture ('a' * 64) ('b' * 64) ('c' * 64)
+        Assert-BridgeTaskDocument $xml (New-BridgeLabTaskXml (Get-BridgePaths) $sid.Value $fixture ('a' * 64) ('b' * 64) ('c' * 64))
         [void]$folder.RegisterTask(('MESHAL-XML-' + [Guid]::NewGuid()), $xml, 1, $null, $null, 0, $null)
         'HOST_NATIVE_XML_VALIDATION_ONLY_OK'
         $previewPaths = Get-BridgePaths
@@ -125,6 +138,8 @@ if ($Mode -eq 'HostSmoke') {
     return
 }
 
+if ($PSVersionTable.PSVersion -lt [version]'7.4') { throw 'Disposable VM owner modes require PowerShell 7.4 or later.' }
+
 if (!$ApprovedDisposableVm -or $LabId -notmatch '^[0-9a-f]{32}$' -or
     $ServiceSid -notmatch '^S-1-5-21-(\d+-){3}\d+$' -or $WorkerSid -notmatch '^S-1-5-21-(\d+-){3}\d+$' -or $ServiceSid -eq $WorkerSid -or
     (Get-CimInstance Win32_ComputerSystem).Model -notmatch 'Virtual|VMware|KVM|VirtualBox|HVM|QEMU') {
@@ -144,7 +159,9 @@ $taskFolder = '\' + $name
 $paths = Get-BridgePaths
 
 function Get-FixtureXml {
-    New-BridgeLabTaskXml $paths $ServiceSid $root
+    $probeHash = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'bridge-windows-fixture-task.ps1')).Hash
+    $boundaryHash = (Get-FileHash -LiteralPath (Join-Path $source 'BridgeBoundary.ps1')).Hash
+    New-BridgeLabTaskXml $paths $ServiceSid $root $probeHash $boundaryHash $SignerCertificateSha256
 }
 
 function Assert-Lab {
@@ -162,9 +179,29 @@ function Assert-SignedFixture([string]$File, [string]$Reference) {
     $null = Get-BridgeVerifiedScriptSha256 $File (Get-FileHash -LiteralPath $Reference).Hash $SignerCertificateSha256
 }
 
-if ($Mode -in 'Prepare', 'OwnerRun', 'Cleanup') {
+if ($Mode -in 'Prepare', 'OwnerRun', 'VerifyPreviewExport', 'Cleanup') {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Disposable VM owner approval and token required.' }
+}
+
+if ($Mode -eq 'VerifyPreviewExport') {
+    # Read only. The owner must import the exact disabled definition in a separate disposable lab folder.
+    $export = [IO.Path]::GetFullPath($ExportedPreviewXml)
+    Assert-BridgeSafePath $export
+    if ((Get-Item -LiteralPath $export).Length -gt 131072) { throw 'Unexpected preview XML size.' }
+    $expected = New-BridgeTaskXml $paths $ServiceSid $RunnerPolicySha256
+    Assert-BridgeTaskDocument ([IO.File]::ReadAllText($export)) $expected
+    $folder = (Get-Scheduler).GetFolder($taskFolder)
+    Assert-BridgeAcl ($folder.GetSecurityDescriptor(7)) '' 0 -TaskObject
+    $all = $folder.GetTasks(1)
+    $names = @(for ($i = 1; $i -le $all.Count; $i++) { $all.Item($i).Name })
+    Assert-BridgeTaskInventory $names $folder.GetFolders(0).Count
+    $task = $folder.GetTask($BridgeTaskName)
+    Assert-BridgeAcl ($task.GetSecurityDescriptor(7)) '' 0 -TaskObject
+    Assert-BridgeTaskDocument $task.Xml $expected
+    if ($task.Enabled -or $task.State -ne 1) { throw 'Disposable Bridge preview task was not disabled.' }
+    'LAB_IMPORTED_DISABLED_BRIDGE_XML_V12_AND_ACL_OK'
+    return
 }
 
 if ($Mode -eq 'Prepare') {

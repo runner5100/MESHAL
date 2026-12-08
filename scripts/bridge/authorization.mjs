@@ -35,11 +35,13 @@ export function authorizePreview(envelope, config, ownerKey, now = Date.now()) {
   return Object.freeze({ ...c });
 }
 
+export class PreviewAuthorizationUsedError extends Error {}
+
 export function consumePreviewNonce(directory, { nonce }) {
   if (typeof nonce !== "string" || !uuid.test(nonce)) throw new Error("Invalid authorization nonce");
   try { fs.writeFileSync(path.join(directory, `approval-${nonce}.used`), "", { flag: "wx", mode: 0o600 }); }
   catch (error) {
-    if (error.code === "EEXIST") throw new Error("Owner authorization already used");
+    if (error.code === "EEXIST") throw new PreviewAuthorizationUsedError("Owner authorization already used");
     throw new Error("Unable to record owner authorization");
   }
 }
